@@ -44,6 +44,17 @@ def to_number(v):
     else:
         return int(v)
 
+def kwargify(d):
+    if not d:
+        return ''
+        
+    l = []
+
+    for k, v in d.items():
+        l.append(f'{k}={v}')
+
+    return ', '.join(l)
+
 def make_module(module_name, source_code):
     module_spec = importlib.util.spec_from_loader(module_name, loader=None)
     module = importlib.util.module_from_spec(module_spec)

@@ -59,12 +59,12 @@ class TrainableModule(nn.Module):
 def eval_guard(model):
     return ModelModeContextManager(model, 'eval')
 
-eval_mode = eval_guard
+eval_mode = eval_guard # alias with less surprising naming
 
 def train_guard(model):
     return ModelModeContextManager(model, 'train')
 
-train_mode = train_guard
+train_mode = train_guard # alias with less surprising naming
 
 def numpy_dtype_to_torch_dtype(np_dtype):
     return torch.from_numpy(np.array([], dtype=np_dtype)).dtype
@@ -105,6 +105,8 @@ def calc_group_grad_norms(model):
             norms[name] = 0.0
             
     return norms
+
+calc_grad_norm_groups = calc_group_grad_norms # alias with conventional naming
 
 def get_old_linear_anneal(start_value, end_value, steps_count):
     def anneal_param(step):
@@ -171,3 +173,30 @@ def get_shark_fin_anneal(a, b, warm_dur=0.05):
         return a + (b - a) * (1 - c)
 
     return thunk
+
+
+def init_linear_weights_cleanrl_style(l, gain=np.sqrt(2), bias_const=0.0):
+    '''
+    CleanRL style orthogonal initialization helper
+    https://share.google/aimode/BDty0f9ZJZ6OXBFFQ
+    '''
+    nn.init.orthogonal_(l.weight, gain=gain)
+    
+    if l.bias is not None:
+        nn.init.constant_(l.bias, bias_const)
+        
+    return l
+
+def init_transformer_weights_cleanrl_style(t):
+    '''
+    Applies orthogonal initialization to the inner transformer blocks.
+    https://share.google/aimode/BDty0f9ZJZ6OXBFFQ
+    '''
+    for name, param in t.named_parameters():
+        if 'weight' in name and param.dim() >= 2:
+            # Appling gain=1.0 keeps variance stable across depth
+            nn.init.orthogonal_(param, gain=1.0)
+        elif 'bias' in name:
+            nn.init.constant_(param, 0.0)
+
+    return t
