@@ -102,7 +102,7 @@ def calc_group_grad_norms(model, name_prefix=''):
         else:
             # Compute L2 norm for the specific group
             x = torch.stack([torch.linalg.vector_norm(g) for g in grads])
-            result[name] = torch.linalg.vector_norm(x).item(name)
+            result[name] = torch.linalg.vector_norm(x).item()
             
     return result
 
