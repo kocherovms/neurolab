@@ -90,23 +90,23 @@ def get_grad_norm_groups(model, group_names):
 
     return result
 
-def calc_group_grad_norms(model):
-    norms = {}
+def calc_group_grad_norms(model, name_prefix=''):
+    result = {}
     
     for name, parameters in model.grad_norm_groups.items():
         grads = [p.grad.detach() for p in parameters if p.grad is not None]
+        name = f'{name_prefix}{name}'
         
-        if grads:
-            # Compute L2 norm for the specific group
-            norms[name] = torch.linalg.vector_norm(
-                torch.stack([torch.linalg.vector_norm(g) for g in grads])
-            ).item()
+        if not grads:
+            result[name] = 0.0
         else:
-            norms[name] = 0.0
+            # Compute L2 norm for the specific group
+            x = torch.stack([torch.linalg.vector_norm(g) for g in grads])
+            result[name] = torch.linalg.vector_norm(x).item(name)
             
-    return norms
+    return result
 
-calc_grad_norm_groups = calc_group_grad_norms # alias with conventional naming
+calc_grad_norm_groups = calc_group_grad_norms # alias with a more suitable naming
 
 def get_old_linear_anneal(start_value, end_value, steps_count):
     def anneal_param(step):
