@@ -63,6 +63,19 @@ class ArtifactSourceParams:
     model_version: str = None
     asset_classifier: str = None
 
+    def idify(self):
+        if self.group_id is not None:
+            g = self.group_id + ':'
+        else:
+            g = ''
+
+        if self.asset_classifier is not None:
+            c = ':' + self.asset_classifier
+        else:
+            c = ''
+        
+        return f'{g}{self.model_name}:{self.model_version}{c}'
+
 @dataclass(slots=True)
 class UniversalModuleParams:
     module_name: str = None
