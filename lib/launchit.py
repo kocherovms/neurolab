@@ -109,7 +109,7 @@ class NotebookProcessor:
                         if ege.is_oneliner:
                             Logging.trace(f'Cell {ege.cell_ind}, skip collecting source line {ege.source_line_ind}, index={ege.index}')
                         else:
-                            assert ege.source_line_ind + 1 < stop_source_line_ind, (ege.source_line_ind + 1, stop_source_line_ind)
+                            assert ege.source_line_ind + 1 < stop_source_line_ind, (ege.cell_ind, ege.source_line_ind + 1, stop_source_line_ind)
                             Logging.trace(f'Cell {ege.cell_ind}, skip collecting source lines from {ege.source_line_ind + 1} to {stop_source_line_ind}, index={ege.index}')
                     else:
                         if ege.is_oneliner:
@@ -117,7 +117,7 @@ class NotebookProcessor:
                             source_line = cell['source'][ege.source_line_ind]
                             self.collected_source_lines[ege.index].append(source_line)
                         else:
-                            assert ege.source_line_ind + 1 < stop_source_line_ind, (ege.source_line_ind + 1, stop_source_line_ind)
+                            assert ege.source_line_ind + 1 < stop_source_line_ind, (ege.cell_ind, ege.source_line_ind + 1, stop_source_line_ind)
                             Logging.trace(f'Cell {ege.cell_ind}, collecting source lines from {ege.source_line_ind + 1} to {stop_source_line_ind}, index={ege.index}')
         
                             if self.collected_source_lines:
