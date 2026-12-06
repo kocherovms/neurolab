@@ -5,6 +5,7 @@ set -x
 PUSH_S3=false
 PUSH_DH=false
 PUSH_CR=false
+NO_CACHE=false
 HAS_OPTIONS=false
 
 while [[ $# -gt 0 ]]; do
@@ -24,6 +25,10 @@ while [[ $# -gt 0 ]]; do
             HAS_OPTIONS=true
             shift
             ;;
+        --no-cache)
+            NO_CACHE=true
+            shift
+            ;;
         *)
             echo "Unknown option: $1"
             exit 1
@@ -31,12 +36,17 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+NO_CACHE_ARG=""
+if [ "$NO_CACHE" = true ]; then
+    NO_CACHE_ARG="--no-cache"
+fi
+
 docker build -f neurolab_source.Dockerfile \
   -t cr.selcloud.ru/neurolab/neurolab_source:latest \
   -t neurolab_source:latest \
   --build-arg CACHEBUST=$(date +%s) \
   --secret id=neurolab_deploy_key,src=/home/misha/.ssh/neurolab_deploy_key \
-  --network=host .
+  --network=host $NO_CACHE_ARG .
 
 if [ "$HAS_OPTIONS" = false ]; then
     [[ -f .docker_push ]] && docker push cr.selcloud.ru/neurolab/neurolab_source:latest
