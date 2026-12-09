@@ -1,0 +1,27 @@
+{"op_code":0,"worker_id":"6572e0c1-5515-4383-b85b-dedf9089e196-125516352394752","study_name":"19d_study_100.3a","directions":[2]}
+{"op_code":2,"worker_id":"6572e0c1-5515-4383-b85b-dedf9089e196-125516352394752","study_id":0,"user_attr":{"STUDY_SERIAL":"100.3a"}}
+{"op_code":4,"worker_id":"41075e0e-452a-46a8-b97f-0c1fcaf3d346-137029801993728","study_id":0,"datetime_start":"2026-12-09T13:48:13.263252"}
+{"op_code":9,"worker_id":"41075e0e-452a-46a8-b97f-0c1fcaf3d346-137029801993728","trial_id":0,"system_attr":{"search_space":{"random_seed":[1,11,21,31]}}}
+{"op_code":9,"worker_id":"41075e0e-452a-46a8-b97f-0c1fcaf3d346-137029801993728","trial_id":0,"system_attr":{"grid_id":0}}
+{"op_code":8,"worker_id":"41075e0e-452a-46a8-b97f-0c1fcaf3d346-137029801993728","trial_id":0,"user_attr":{"MODEL_VERSION":"369"}}
+{"op_code":5,"worker_id":"41075e0e-452a-46a8-b97f-0c1fcaf3d346-137029801993728","trial_id":0,"param_name":"random_seed","param_value_internal":2,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31]}}"}
+{"op_code":4,"worker_id":"5ca3ea80-9782-45fd-9583-55aba0faecd2-131946936690176","study_id":0,"datetime_start":"2026-12-09T13:48:44.386990"}
+{"op_code":9,"worker_id":"5ca3ea80-9782-45fd-9583-55aba0faecd2-131946936690176","trial_id":1,"system_attr":{"search_space":{"random_seed":[1,11,21,31]}}}
+{"op_code":9,"worker_id":"5ca3ea80-9782-45fd-9583-55aba0faecd2-131946936690176","trial_id":1,"system_attr":{"grid_id":1}}
+{"op_code":8,"worker_id":"5ca3ea80-9782-45fd-9583-55aba0faecd2-131946936690176","trial_id":1,"user_attr":{"MODEL_VERSION":"370"}}
+{"op_code":5,"worker_id":"5ca3ea80-9782-45fd-9583-55aba0faecd2-131946936690176","trial_id":1,"param_name":"random_seed","param_value_internal":3,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31]}}"}
+{"op_code":4,"worker_id":"dcb0bb3a-9470-4257-a37a-1cf65d6c2594-135897936025088","study_id":0,"datetime_start":"2026-12-09T13:49:15.890450"}
+{"op_code":9,"worker_id":"dcb0bb3a-9470-4257-a37a-1cf65d6c2594-135897936025088","trial_id":2,"system_attr":{"search_space":{"random_seed":[1,11,21,31]}}}
+{"op_code":9,"worker_id":"dcb0bb3a-9470-4257-a37a-1cf65d6c2594-135897936025088","trial_id":2,"system_attr":{"grid_id":2}}
+{"op_code":8,"worker_id":"dcb0bb3a-9470-4257-a37a-1cf65d6c2594-135897936025088","trial_id":2,"user_attr":{"MODEL_VERSION":"371"}}
+{"op_code":5,"worker_id":"dcb0bb3a-9470-4257-a37a-1cf65d6c2594-135897936025088","trial_id":2,"param_name":"random_seed","param_value_internal":1,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31]}}"}
+{"op_code":4,"worker_id":"2e030c63-88c3-482b-ab93-186d8302ff24-127089101981184","study_id":0,"datetime_start":"2026-12-09T13:49:47.667532"}
+{"op_code":9,"worker_id":"2e030c63-88c3-482b-ab93-186d8302ff24-127089101981184","trial_id":3,"system_attr":{"search_space":{"random_seed":[1,11,21,31]}}}
+{"op_code":9,"worker_id":"2e030c63-88c3-482b-ab93-186d8302ff24-127089101981184","trial_id":3,"system_attr":{"grid_id":3}}
+{"op_code":8,"worker_id":"2e030c63-88c3-482b-ab93-186d8302ff24-127089101981184","trial_id":3,"user_attr":{"MODEL_VERSION":"372"}}
+{"op_code":5,"worker_id":"2e030c63-88c3-482b-ab93-186d8302ff24-127089101981184","trial_id":3,"param_name":"random_seed","param_value_internal":0,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31]}}"}
+{"op_code":6,"worker_id":"41075e0e-452a-46a8-b97f-0c1fcaf3d346-137029801993728","trial_id":0,"state":1,"values":[0.998777449131012],"datetime_complete":"2026-12-09T14:19:57.052270"}
+{"op_code":6,"worker_id":"5ca3ea80-9782-45fd-9583-55aba0faecd2-131946936690176","trial_id":1,"state":1,"values":[0.99870765209198],"datetime_complete":"2026-12-09T14:20:21.081090"}
+{"op_code":6,"worker_id":"dcb0bb3a-9470-4257-a37a-1cf65d6c2594-135897936025088","trial_id":2,"state":1,"values":[0.9988276958465576],"datetime_complete":"2026-12-09T14:23:45.940209"}
+{"op_code":6,"worker_id":"2e030c63-88c3-482b-ab93-186d8302ff24-127089101981184","trial_id":3,"state":1,"values":[0.9988358020782471],"datetime_complete":"2026-12-09T14:24:31.731463"}
+{"op_code":0,"worker_id":"6977434e-13fb-43a7-ae75-1f829d20f044-125516352394752","study_name":"19d_study_100.3a","directions":[1]}
