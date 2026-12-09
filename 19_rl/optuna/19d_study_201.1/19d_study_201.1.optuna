@@ -1,0 +1,14 @@
+{"op_code":0,"worker_id":"75abdcfc-fa2a-42f4-8599-0a378573c411-128829183604224","study_name":"19d_study_201.1","directions":[2]}
+{"op_code":2,"worker_id":"75abdcfc-fa2a-42f4-8599-0a378573c411-128829183604224","study_id":0,"user_attr":{"STUDY_SERIAL":"201.1"}}
+{"op_code":4,"worker_id":"92fdc380-3213-401d-a048-9abe47136406-133332508894720","study_id":0,"datetime_start":"2026-12-09T21:53:27.404244"}
+{"op_code":9,"worker_id":"92fdc380-3213-401d-a048-9abe47136406-133332508894720","trial_id":0,"system_attr":{"search_space":{"is_adapter":[true,false],"random_seed":[1,11,21,31]}}}
+{"op_code":9,"worker_id":"92fdc380-3213-401d-a048-9abe47136406-133332508894720","trial_id":0,"system_attr":{"grid_id":0}}
+{"op_code":8,"worker_id":"92fdc380-3213-401d-a048-9abe47136406-133332508894720","trial_id":0,"user_attr":{"MODEL_VERSION":"399"}}
+{"op_code":5,"worker_id":"92fdc380-3213-401d-a048-9abe47136406-133332508894720","trial_id":0,"param_name":"random_seed","param_value_internal":2,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31]}}"}
+{"op_code":5,"worker_id":"92fdc380-3213-401d-a048-9abe47136406-133332508894720","trial_id":0,"param_name":"is_adapter","param_value_internal":1,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [true, false]}}"}
+{"op_code":4,"worker_id":"705a29ed-1513-4b4a-9b05-b77b3eff2db2-128431203862016","study_id":0,"datetime_start":"2026-12-09T21:53:58.469229"}
+{"op_code":9,"worker_id":"705a29ed-1513-4b4a-9b05-b77b3eff2db2-128431203862016","trial_id":1,"system_attr":{"search_space":{"is_adapter":[true,false],"random_seed":[1,11,21,31]}}}
+{"op_code":9,"worker_id":"705a29ed-1513-4b4a-9b05-b77b3eff2db2-128431203862016","trial_id":1,"system_attr":{"grid_id":1}}
+{"op_code":8,"worker_id":"705a29ed-1513-4b4a-9b05-b77b3eff2db2-128431203862016","trial_id":1,"user_attr":{"MODEL_VERSION":"400"}}
+{"op_code":5,"worker_id":"705a29ed-1513-4b4a-9b05-b77b3eff2db2-128431203862016","trial_id":1,"param_name":"random_seed","param_value_internal":2,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31]}}"}
+{"op_code":5,"worker_id":"705a29ed-1513-4b4a-9b05-b77b3eff2db2-128431203862016","trial_id":1,"param_name":"is_adapter","param_value_internal":0,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [true, false]}}"}
