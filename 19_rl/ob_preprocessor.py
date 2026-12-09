@@ -25,7 +25,7 @@ class ObPreprocessor:
             obs = obs.unsqueeze(0) # ensure there is a batch dim
 
         obs_shape = obs.shape
-        obs = obs.view(-1, *obs_shape[-3:])
+        obs = obs.reshape(-1, *obs_shape[-3:])
 
         if obs.shape[-3:] == ObPreprocessor.ALE_INPUT_OB_SHAPE:
             # Default interleaved layout from ALE
@@ -41,21 +41,21 @@ class ObPreprocessor:
         elif self.ob_shape == (1, 178, 152):
             obs = VF.rgb_to_grayscale(obs, num_output_channels=1)
             obs = obs[:,:,8:186,8:160] # extract only meaningful data for Frostbite
-            obs = obs.view(*obs_shape[:-3], 1, 178, 152)
+            obs = obs.reshape(*obs_shape[:-3], 1, 178, 152)
         elif self.ob_shape == (3, 178, 152):
             obs = obs[:,:,8:186,8:160] # extract only meaningful data for Frostbite
-            obs = obs.view(*obs_shape[:-3], 3, 178, 152)
+            obs = obs.reshape(*obs_shape[:-3], 3, 178, 152)
         elif self.ob_shape == (3, 89, 76): # scale down by 2 original shape (178, 152)
             obs = obs[:,:,8:186,8:160] # extract only meaningful data for Frostbite
             obs = VF.resize(obs, [89, 76], interpolation=VF.InterpolationMode.BILINEAR, antialias=True)
-            obs = obs.view(*obs_shape[:-3], 3, 89, 76)
+            obs = obs.reshape(*obs_shape[:-3], 3, 89, 76)
         elif self.ob_shape == (3, 84, 84):
             obs = VF.resize(obs, [84, 84], interpolation=VF.InterpolationMode.BILINEAR, antialias=True)
-            obs = obs.view(*obs_shape[:-3], 3, 84, 84)
+            obs = obs.reshape(*obs_shape[:-3], 3, 84, 84)
         elif self.ob_shape == (1, 84, 84):
             obs = VF.rgb_to_grayscale(obs, num_output_channels=1)
             obs = VF.resize(obs, [84, 84], interpolation=VF.InterpolationMode.BILINEAR, antialias=True)
-            obs = obs.view(*obs_shape[:-3], 1, 84, 84)
+            obs = obs.reshape(*obs_shape[:-3], 1, 84, 84)
         else:
             assert False, f'Unsupported {self.ob_shape=}'
         
