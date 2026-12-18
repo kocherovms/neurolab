@@ -31,6 +31,8 @@ Commands
 
   ls          list the trials in the journal: trial_id, MODEL_VERSION,
               state, result value, result date (datetime_complete) and params.
+              Params are printed as kwargs by default (a=1, b=True); use
+              --dict for Python-dict form, --json for raw JSON.
 
 Trial selector (mutually exclusive):
   --trial_id N          journal trial_id (0-based, == order of op4 records)
@@ -40,7 +42,9 @@ Trial selector (mutually exclusive):
 
 Usage
 -----
-    python bin/optuna_journal_ctl.py JOURNAL ls
+    python bin/optuna_journal_ctl.py JOURNAL ls              # params as kwargs: a=1, b=True
+    python bin/optuna_journal_ctl.py JOURNAL ls --dict     # params as a dict: {'a': 1, 'b': True}
+    python bin/optuna_journal_ctl.py JOURNAL ls --json
     python bin/optuna_journal_ctl.py JOURNAL drop --model_version=XXX
     python bin/optuna_journal_ctl.py JOURNAL drop --trial_id=XXX
     python bin/optuna_journal_ctl.py JOURNAL set-result --model_version=XXX --value=YYY
@@ -406,7 +410,28 @@ def format_result(values):
     return json.dumps(values, ensure_ascii=False)
 
 
-def print_listing(trials, as_json=False):
+def format_param_value(v):
+    """kwargs-style value: no quotes for strings, True/False/None literals."""
+    if isinstance(v, bool) or v is None:
+        return repr(v)
+    if isinstance(v, str):
+        return v
+    if isinstance(v, (int, float)):
+        return str(v)
+    return json.dumps(v, ensure_ascii=False, separators=(',', ':'))
+
+
+def format_params(params):
+    """Format trial params as grep-friendly kwargs: a=1, b=True, c=text."""
+    return ', '.join(f'{k}={format_param_value(v)}' for k, v in params.items())
+
+
+def format_params_dict(params):
+    """Format trial params as a Python dict literal: {'a': 1, 'b': True}."""
+    return repr(params)
+
+
+def print_listing(trials, as_json=False, params_style='kwargs'):
     """Print the journal contents as a table (or JSON)."""
     rows = []
     for t in trials:
@@ -431,7 +456,8 @@ def print_listing(trials, as_json=False):
             r['state'],
             format_result(r['result']),
             r['result_date'] or '-',
-            json.dumps(r['params'], ensure_ascii=False),
+            format_params_dict(r['params']) if params_style == 'dict'
+            else format_params(r['params']),
         ])
     widths = [len(h) for h in headers]
     for row in table:
@@ -674,6 +700,8 @@ def parse_args(argv):
 
     p_ls = sub.add_parser('ls', help='list journal trials')
     p_ls.add_argument('--json', action='store_true', help='JSON output')
+    p_ls.add_argument('--dict', action='store_true', dest='params_dict',
+                      help='print params as a Python dict instead of kwargs')
     p_ls.add_argument('--grace', type=float, default=30.0, metavar='SEC',
                       help='seconds before a stale journal lock is broken (default 30)')
 
@@ -710,7 +738,8 @@ def main(argv=None):
             with journal_lock(journal, grace_period=args.grace):
                 _, recs = read_journal(journal)
                 trials, _ = scan_journal(recs)
-            print_listing(trials, as_json=args.json)
+            print_listing(trials, as_json=args.json,
+                          params_style='dict' if args.params_dict else 'kwargs')
             return 0
 
         print(f'journal : {journal}')
