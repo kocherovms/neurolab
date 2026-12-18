@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""launch_dispatcher_ctl.py - control plane CLI for launch_dispatcher.
+
+Talks to the running launch_dispatcher over RabbitMQ (queue
+`launch_dispatcher_ctl`) and asks it to inspect or mutate its internal state.
+
+Commands
+--------
+  runner ls              list active runners (dispatcher's view):
+                         name, eol_time, eol_in, launch_id, launch_duration,
+                         abort_launch_id
+  runner kick NAME       remove a runner from the active list as if its
+                         heartbeats stopped long ago and it fell off: the
+                         runner is dropped, its launch (if any) is brought back
+                         to PENDING so it can be dispatched again. Subsequent
+                         heartbeats from the kicked runner are ignored until
+                         the dispatcher restarts.
+  runner abort NAME      abort the launch the runner is currently executing:
+                         dispatcher drops the launch, tells the waiter it
+                         failed, and asks the runner to remove the container.
+  launch ls              list launches known to the dispatcher:
+                         id, status, runner(s), launch_duration, aborting,
+                         reply_to, request
+  launch abort ID        drop a launch (exact id or unique prefix). If it is
+                         running on a runner, the runner is told to abort it.
+
+Runner and launch selectors accept an exact name/id or a unique prefix.
+
+Usage
+-----
+    python bin/launch_dispatcher_ctl.py runner ls
+    python bin/launch_dispatcher_ctl.py runner kick baki_1792615327.040
+    python bin/launch_dispatcher_ctl.py runner abort baki_1792615327.040
+    python bin/launch_dispatcher_ctl.py launch ls
+    python bin/launch_dispatcher_ctl.py launch abort 19n_ppo_tr_frostbite_02:15_179...
+
+    # options may go before or after the subcommand
+    python bin/launch_dispatcher_ctl.py --json launch ls
+    python bin/launch_dispatcher_ctl.py launch ls --json
+    python bin/launch_dispatcher_ctl.py --rmq_connection_url URL runner ls
+
+The CLI needs `pika` (the 3.12 venv in the workspace has it, e.g.
+`/home/node/.openclaw/workspace-rick/rl312/bin/python`).
+
+Note: the dispatcher must be running code that declares the
+`launch_dispatcher_ctl` queue (lib/launch_dispatcher.py, `on_ctl_request`).
+Against an older dispatcher the command times out with a hint to check that.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import datetime, timezone
+
+import pika
+
+RMQ_DEFAULT_CONNECTION_URL = os.environ.get('RMQ_CONNECTION_URL', 'amqp://guest:guest@rabbitmq:5672/%2F')
+RMQ_CTL_QUEUE_NAME = os.environ.get('LAUNCH_DISPATCHER_CTL_QUEUE', 'launch_dispatcher_ctl')
+RMQ_MAGIC_REPLY_QUEUE_NAME = 'amq.rabbitmq.reply-to'
+
+
+class CtlError(Exception):
+    pass
+
+
+def request_dispatcher(request, rmq_connection_url, timeout=10.0, queue_name=None):
+    """Send one JSON request to the dispatcher and return the decoded reply."""
+    queue_name = queue_name or RMQ_CTL_QUEUE_NAME
+    connection = pika.BlockingConnection(pika.URLParameters(rmq_connection_url))
+    try:
+        channel = connection.channel()
+        try:
+            channel.queue_declare(queue=queue_name, passive=True)
+        except pika.exceptions.AMQPChannelError as e:
+            raise CtlError(
+                f'control queue "{queue_name}" is not declared: the dispatcher is not '
+                f'running or is running code without the ctl queue ({e})'
+            )
+        state = {'body': None}
+
+        def on_reply(ch, method, properties, body):
+            state['body'] = body
+
+        channel.basic_consume(
+            queue=RMQ_MAGIC_REPLY_QUEUE_NAME,
+            on_message_callback=on_reply,
+            auto_ack=True,
+        )
+        properties = pika.spec.BasicProperties(
+            reply_to=RMQ_MAGIC_REPLY_QUEUE_NAME,
+            delivery_mode=pika.DeliveryMode.Persistent,
+        )
+        channel.basic_publish(
+            exchange='',
+            routing_key=queue_name,
+            body=json.dumps(request).encode(),
+            properties=properties,
+        )
+
+        deadline = time.monotonic() + timeout
+        while state['body'] is None and time.monotonic() < deadline:
+            connection.process_data_events(time_limit=0.05)
+
+        if state['body'] is None:
+            raise CtlError(
+                f'no response from launch_dispatcher within {timeout:g}s '
+                f'(queue "{queue_name}"): is the dispatcher running and restarted '
+                f'with the launch_dispatcher_ctl queue declared?'
+            )
+
+        try:
+            response = json.loads(state['body'].decode())
+        except Exception as e:
+            raise CtlError(f'bad dispatcher response: {e}: {state["body"]!r}')
+        if not response.get('ok'):
+            raise CtlError(response.get('error', 'unknown dispatcher error'))
+        return response
+    finally:
+        try:
+            connection.close()
+        except Exception:
+            pass
+
+
+def format_time(ts):
+    if ts is None:
+        return '-'
+    try:
+        return datetime.fromtimestamp(float(ts), timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+    except (TypeError, ValueError, OSError):
+        return str(ts)
+
+
+def format_optional(v):
+    return '-' if v is None else str(v)
+
+
+def compact_json(v):
+    return json.dumps(v, ensure_ascii=False, separators=(',', ':')) if v is not None else '-'
+
+
+def print_table(headers, rows):
+    widths = [len(h) for h in headers]
+    for row in rows:
+        for i in range(len(headers)):
+            widths[i] = max(widths[i], len(str(row[i])))
+    line = '  '.join(h.ljust(w) for h, w in zip(headers, widths))
+    print(line)
+    print('-' * len(line))
+    for row in rows:
+        print('  '.join(str(c).ljust(w) for c, w in zip(row, widths)))
+    print(f'({len(rows)} row(s))')
+
+
+def format_runners(response):
+    now = response.get('now')
+    headers = ['name', 'eol_time', 'eol_in', 'launch_id', 'launch_duration', 'abort_launch_id']
+    rows = []
+    for r in response.get('runners', []):
+        eol_time = r.get('eol_time')
+        eol_in = '-'
+        if eol_time is not None and now is not None:
+            eol_in = f'{eol_time - now:.1f}'
+        rows.append([
+            r.get('name') or '-',
+            format_time(eol_time),
+            eol_in,
+            format_optional(r.get('launch_id')),
+            format_optional(r.get('launch_duration')),
+            format_optional(r.get('abort_launch_id')),
+        ])
+    return headers, rows
+
+
+def format_launches(response):
+    headers = ['id', 'status', 'runner', 'launch_duration', 'aborting', 'reply_to', 'request']
+    rows = []
+    for l in response.get('launches', []):
+        runners = l.get('runners') or []
+        rows.append([
+            l.get('id') or '-',
+            l.get('status') or '-',
+            ','.join(runners) if runners else '-',
+            format_optional(l.get('launch_duration')),
+            'yes' if l.get('aborting') else 'no',
+            format_optional(l.get('reply_to')),
+            compact_json(l.get('request')),
+        ])
+    return headers, rows
+
+
+def cmd_runner_ls(client, args):
+    response = client(dict(cmd='runner_ls'))
+    if args.json:
+        print(json.dumps(response, ensure_ascii=False, indent=2))
+        return
+    headers, rows = format_runners(response)
+    print_table(headers, rows)
+
+
+def cmd_runner_kick(client, args):
+    response = client(dict(cmd='runner_kick', name=args.name))
+    if args.json:
+        print(json.dumps(response, ensure_ascii=False, indent=2))
+        return
+    print(f'runner  : {response.get("runner")}')
+    print(f'launch  : {format_optional(response.get("launch_id"))}')
+    if response.get('launch_brought_back_to_pending'):
+        print('result  : kicked; launch brought back to PENDING')
+    else:
+        print('result  : kicked (no running launch)')
+
+
+def cmd_runner_abort(client, args):
+    response = client(dict(cmd='runner_abort', name=args.name))
+    if args.json:
+        print(json.dumps(response, ensure_ascii=False, indent=2))
+        return
+    print(f'runner  : {response.get("runner")}')
+    print(f'launch  : {response.get("launch_id")}')
+    print(f'aborted : {", ".join(response.get("runner_names") or []) or "no runner"}')
+    print(f'dropped : {"yes" if response.get("launch_dropped") else "no launch record"}')
+
+
+def cmd_launch_ls(client, args):
+    response = client(dict(cmd='launch_ls'))
+    if args.json:
+        print(json.dumps(response, ensure_ascii=False, indent=2))
+        return
+    headers, rows = format_launches(response)
+    print_table(headers, rows)
+
+
+def cmd_launch_abort(client, args):
+    response = client(dict(cmd='launch_abort', launch_id=args.launch_id))
+    if args.json:
+        print(json.dumps(response, ensure_ascii=False, indent=2))
+        return
+    print(f'launch  : {response.get("launch_id")}')
+    print(f'aborted : {", ".join(response.get("runner_names") or []) or "no runner"}')
+    print(f'dropped : {"yes" if response.get("launch_dropped") else "no launch record"}')
+
+
+def parse_args(argv):
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument('--rmq_connection_url', default=argparse.SUPPRESS,
+                        help='RabbitMQ connection URL')
+    common.add_argument('--timeout', type=float, default=argparse.SUPPRESS,
+                        help='seconds to wait for the dispatcher reply (default 10)')
+    common.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
+                        help='JSON output')
+
+    p = argparse.ArgumentParser(
+        prog='launch_dispatcher_ctl.py',
+        description='Inspect and control a running launch_dispatcher via RabbitMQ.',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument('--rmq_connection_url', default=RMQ_DEFAULT_CONNECTION_URL,
+                   help='RabbitMQ connection URL (default: repo default URL)')
+    p.add_argument('--timeout', type=float, default=10.0,
+                   help='seconds to wait for the dispatcher reply (default 10)')
+    p.add_argument('--json', action='store_true', help='JSON output')
+
+    sub = p.add_subparsers(dest='group', required=True)
+
+    p_runner = sub.add_parser('runner', help='runner commands')
+    runner_sub = p_runner.add_subparsers(dest='action', required=True)
+    p_rls = runner_sub.add_parser('ls', parents=[common], help='list active runners')
+    p_rls.set_defaults(func=cmd_runner_ls)
+    p_rkick = runner_sub.add_parser('kick', parents=[common],
+                                    help='drop a runner from the active list')
+    p_rkick.add_argument('name', help='runner name (exact or unique prefix)')
+    p_rkick.set_defaults(func=cmd_runner_kick)
+    p_rabort = runner_sub.add_parser('abort', parents=[common],
+                                     help='abort the launch the runner is executing')
+    p_rabort.add_argument('name', help='runner name (exact or unique prefix)')
+    p_rabort.set_defaults(func=cmd_runner_abort)
+
+    p_launch = sub.add_parser('launch', help='launch commands')
+    launch_sub = p_launch.add_subparsers(dest='action', required=True)
+    p_lls = launch_sub.add_parser('ls', parents=[common], help='list launches')
+    p_lls.set_defaults(func=cmd_launch_ls)
+    p_labort = launch_sub.add_parser('abort', parents=[common],
+                                     help='drop a launch (and abort it on its runner)')
+    p_labort.add_argument('launch_id', help='launch id (exact or unique prefix)')
+    p_labort.set_defaults(func=cmd_launch_abort)
+
+    return p.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    try:
+        def client(request):
+            return request_dispatcher(
+                request,
+                rmq_connection_url=args.rmq_connection_url,
+                timeout=args.timeout,
+            )
+        args.func(client, args)
+        return 0
+    except CtlError as e:
+        print(f'ERROR: {e}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

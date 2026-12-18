@@ -19,6 +19,7 @@ from logging_utils import *
 RMQ_DEFAULT_CONNECTION_URL = 'amqp://guest:guest@rabbitmq:5672/%2F'
 RMQ_LAUNCH_REQUESTS_QUEUE_NAME = 'launch_requests'
 RMQ_RUNNERS_INFO_QUEUE_NAME = 'runners_info'
+RMQ_CTL_QUEUE_NAME = 'launch_dispatcher_ctl'
 RMQ_MAGIC_REPLY_QUEUE_NAME = 'amq.rabbitmq.reply-to'
 DOCKER_REGISTRY = os.environ.get('DOCKER_REGISTRY', 'cr.selcloud.ru/neurolab')
 SCRIPT_BASE_IMAGE = os.environ.get('SCRIPT_BASE_IMAGE', 'cr.selcloud.ru/neurolab/neurolab_source:latest')
@@ -142,6 +143,11 @@ class LaunchDispatcher:
             durable=True,
             arguments={'x-single-active-consumer': True},
         )
+        self.rmq_channel.queue_declare(
+            queue=RMQ_CTL_QUEUE_NAME,
+            durable=True,
+            arguments={'x-single-active-consumer': True},
+        )
 
         self.s3 = boto3.client('s3', endpoint_url=s3_endpoint_url)
         self.s3_bucket_name = s3_bucket_name
@@ -149,6 +155,7 @@ class LaunchDispatcher:
 
         # Runners management
         self.runners = {}  # runner_name -> LaunchRunner
+        self.kicked_runner_names = set()  # runner names ignored after `runner kick`
         self.eol_duration = eol_duration
         
         self.launches = {}
@@ -176,6 +183,11 @@ class LaunchDispatcher:
         self.rmq_channel.basic_consume(
             queue=RMQ_RUNNERS_INFO_QUEUE_NAME, 
             on_message_callback=self.on_runners_info, 
+            auto_ack=False,
+        )
+        self.rmq_channel.basic_consume(
+            queue=RMQ_CTL_QUEUE_NAME,
+            on_message_callback=self.on_ctl_request,
             auto_ack=False,
         )
         self.rmq_channel.start_consuming()
@@ -216,6 +228,11 @@ class LaunchDispatcher:
                     
                 runner_name = os.path.basename(os.path.dirname(key))
                 assert len(runner_name) > 0
+
+                if runner_name in self.kicked_runner_names:
+                    Logging.get().info(f'Ignoring heartbeat from kicked runner "{runner_name}"')
+                    self.delete_s3_object_with_retries(key)
+                    continue
     
                 if not runner_name in self.runners:
                     # New runner
@@ -341,6 +358,10 @@ class LaunchDispatcher:
                 key = obj['Key']
                 launch_id = os.path.basename(key)
                 runner_name = os.path.basename(os.path.dirname(key))
+                if runner_name in self.kicked_runner_names:
+                    Logging.get().info(f'Ignoring stale complete launch "{launch_id}" from kicked runner "{runner_name}"')
+                    self.delete_s3_object_with_retries(key)
+                    continue
                 Logging.get().info(f'Processing complete launch "{launch_id}" from runner "{runner_name}"')
                 launch_result = self.s3.get_object(Bucket=self.s3_bucket_name, Key=key)
                 launch_result_metadata = launch_result['Metadata']
@@ -519,6 +540,246 @@ ENTRYPOINT ["python3", "script.py"]
         )
         
         ch.basic_ack(delivery_tag=method.delivery_tag)
+
+    # ------------------------------------------------------------------ #
+    # control plane (bin/launch_dispatcher_ctl.py)
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _launch_status_name(status):
+        try:
+            return LaunchStatus(status).name
+        except (TypeError, ValueError):
+            return str(status)
+
+    def _resolve_runner(self, selector):
+        if selector is None or str(selector) == '':
+            raise ValueError('runner name is required')
+        
+        selector = str(selector)
+        
+        if selector in self.runners:
+            return self.runners[selector]
+        
+        matches = [r for r in self.runners.values() if r.name.startswith(selector)]
+        
+        if len(matches) == 1:
+            return matches[0]
+        
+        if len(matches) > 1:
+            names = ', '.join(sorted(r.name for r in matches))
+            raise ValueError(f'runner selector "{selector}" is ambiguous: {names}')
+        
+        names = ', '.join(sorted(self.runners))
+        raise ValueError(f'runner not found: "{selector}" (active runners: {names or "none"})')
+
+    def _resolve_launch(self, selector):
+        if selector is None or str(selector) == '':
+            raise ValueError('launch id is required')
+        
+        selector = str(selector)
+        
+        if selector in self.launches:
+            return self.launches[selector]
+        
+        matches = [l for l in self.launches.values() if l.id.startswith(selector)]
+        
+        if len(matches) == 1:
+            return matches[0]
+        
+        if len(matches) > 1:
+            ids = ', '.join(sorted(l.id for l in matches))
+            raise ValueError(f'launch selector "{selector}" is ambiguous: {ids}')
+        
+        raise ValueError(f'launch not found: "{selector}"')
+
+    def _s3_delete_object_quietly(self, key):
+        try:
+            self.s3.delete_object(Bucket=self.s3_bucket_name, Key=key)
+        except (botocore.exceptions.BotoCoreError, botocore.exceptions.ClientError) as e:
+            Logging.get().warn(f'Failed to delete S3 object "{key}": {e}')
+
+    def _notify_launch_aborted(self, launch, runner_names, reason):
+        if not launch.reply_to:
+            return
+        
+        properties = pika.spec.BasicProperties(
+            delivery_mode=pika.DeliveryMode.Persistent,
+            headers=dict(
+                is_ok=False,
+                error_message=reason,
+                error_code=1,
+                runner_name=runner_names[0] if runner_names else '',
+            ),
+        )
+        self.rmq_channel.basic_publish(
+            exchange='',
+            routing_key=launch.reply_to,
+            body=b'',
+            properties=properties,
+        )
+        Logging.get().info(f'Abort notification for launch "{launch.id}" sent to {launch.reply_to}')
+
+    def _send_abort_request(self, runner, launch_id):
+        self.s3.put_object(
+            Key=f'{self.key_prefix}/abort_launches/{runner.name}/{launch_id}',
+            Bucket=self.s3_bucket_name,
+            Body=b'',
+        )
+        self._s3_delete_object_quietly(f'{self.key_prefix}/pending_launches/{runner.name}/{launch_id}')
+        runner.abort_launch_id = launch_id
+        Logging.get().info(f'Abort of launch "{launch_id}" ({runner.launch_duration}s) requested for runner "{runner.name}" via ctl')
+
+    def _abort_launch(self, launch_id, reason):
+        launch = self.launches.get(launch_id)
+        aborted_runners = []
+        
+        for runner in self.runners.values():
+            if runner.launch_id == launch_id:
+                self._send_abort_request(runner, launch_id)
+                aborted_runners.append(runner.name)
+        
+        aborted_runners.sort()
+
+        if launch is not None:
+            self._notify_launch_aborted(launch, aborted_runners, reason)
+            del self.launches[launch_id]
+            self.save_launches()
+            Logging.get().info(f'Launch "{launch_id}" dropped via ctl: {reason}')
+
+        return dict(
+            launch_id=launch_id,
+            launch_dropped=launch is not None,
+            runner_names=aborted_runners,
+        )
+
+    def ctl_runner_ls(self):
+        now = time.time()
+        runners = [
+            dataclasses.asdict(r)
+            for r in sorted(self.runners.values(), key=lambda r: r.name)
+        ]
+        return dict(now=now, eol_duration=self.eol_duration, runners=runners)
+
+    def ctl_runner_kick(self, selector):
+        runner = self._resolve_runner(selector)
+        runner_name = runner.name
+        launch_id = runner.launch_id
+
+        self.kicked_runner_names.add(runner_name)
+        del self.runners[runner_name]
+
+        launch_brought_back = False
+        
+        if launch_id is not None:
+            self._s3_delete_object_quietly(f'{self.key_prefix}/pending_launches/{runner_name}/{launch_id}')
+            
+            if launch_id in self.launches:
+                launch = self.launches[launch_id]
+                
+                if launch.status != LaunchStatus.RUNNING:
+                    Logging.get().warn(
+                        f'Inconsistency: launch "{launch_id}" assigned for kicked runner "{runner_name}" '
+                        f'has status={self._launch_status_name(launch.status)} which is not RUNNING!'
+                    )
+                
+                launch.status = LaunchStatus.PENDING
+                self.save_launches()
+                launch_brought_back = True
+                Logging.get().info(f'Launch "{launch_id}" brought back to PENDING status from kicked runner "{runner_name}"')
+            else:
+                Logging.get().warn(f'Kicked runner "{runner_name}" refers to unknown launch "{launch_id}"')
+
+        Logging.get().info(f'Runner "{runner_name}" kicked via ctl')
+        return dict(
+            runner=runner_name,
+            launch_id=launch_id,
+            launch_brought_back_to_pending=launch_brought_back,
+        )
+
+    def ctl_runner_abort(self, selector):
+        runner = self._resolve_runner(selector)
+        launch_id = runner.launch_id
+        
+        if launch_id is None:
+            raise ValueError(f'runner "{runner.name}" is idle; it is not executing a launch')
+        
+        info = self._abort_launch(
+            launch_id,
+            reason=f'Launch "{launch_id}" aborted via ctl (runner "{runner.name}")',
+        )
+        info['runner'] = runner.name
+        return info
+
+    def ctl_launch_ls(self):
+        launches = []
+        
+        for launch in sorted(self.launches.values(), key=lambda l: l.id):
+            matching = sorted(
+                (r for r in self.runners.values() if r.launch_id == launch.id),
+                key=lambda r: r.name,
+            )
+            durations = [r.launch_duration for r in matching if r.launch_duration is not None]
+            launches.append(dict(
+                id=launch.id,
+                status=self._launch_status_name(launch.status),
+                runners=[r.name for r in matching],
+                launch_duration=max(durations) if durations else None,
+                aborting=any(r.abort_launch_id == launch.id for r in matching),
+                reply_to=launch.reply_to,
+                request=launch.request,
+            ))
+        
+        return dict(now=time.time(), launches=launches)
+
+    def ctl_launch_abort(self, selector):
+        launch = self._resolve_launch(selector)
+        return self._abort_launch(
+            launch.id,
+            reason=f'Launch "{launch.id}" aborted via ctl',
+        )
+
+    def on_ctl_request(self, ch, method, properties, body):
+        Logging.get().debug(f'on_ctl_request: method={method}, properties={properties}, len(body)={len(body)}')
+        reply_to = properties.reply_to
+        try:
+            try:
+                request = json.loads(body.decode()) if body else {}
+            except Exception as e:
+                raise ValueError(f'invalid JSON request: {e}')
+            if not isinstance(request, dict):
+                raise ValueError('ctl request must be a JSON object')
+
+            cmd = request.get('cmd')
+            if cmd == 'runner_ls':
+                result = self.ctl_runner_ls()
+            elif cmd == 'runner_kick':
+                result = self.ctl_runner_kick(request.get('name'))
+            elif cmd == 'runner_abort':
+                result = self.ctl_runner_abort(request.get('name'))
+            elif cmd == 'launch_ls':
+                result = self.ctl_launch_ls()
+            elif cmd == 'launch_abort':
+                result = self.ctl_launch_abort(request.get('launch_id'))
+            else:
+                raise ValueError(f'unknown ctl command: {cmd!r}')
+            response = dict(ok=True, **result)
+        except Exception as e:
+            Logging.get().error(f'Failed to process ctl request: {e}')
+            response = dict(ok=False, error=str(e))
+
+        try:
+            if reply_to is not None:
+                self.rmq_channel.basic_publish(
+                    exchange='',
+                    routing_key=reply_to,
+                    body=json.dumps(response).encode(),
+                    properties=pika.spec.BasicProperties(
+                        delivery_mode=pika.DeliveryMode.Persistent,
+                    ),
+                )
+                Logging.get().info(f'Ctl results sent to {reply_to}')
+        finally:
+            ch.basic_ack(delivery_tag=method.delivery_tag)
 
     def save_launches(self):
         if self.launches_fname is None:
