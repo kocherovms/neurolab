@@ -9,12 +9,6 @@ Commands
   runner ls              list active runners (dispatcher's view):
                          runner_id, host, name, appeared_at, eol_time, eol_in,
                          launch_id, launch_duration, abort_launch_id
-  runner kick RUNNER_ID  remove a runner from the active list as if its
-                         heartbeats stopped long ago and it fell off: the
-                         runner is dropped, its launch (if any) is brought back
-                         to PENDING so it can be dispatched again. Subsequent
-                         heartbeats from the kicked runner are ignored until
-                         the dispatcher restarts.
   runner abort RUNNER_ID abort the launch the runner is currently executing:
                          dispatcher drops the launch, tells the waiter it
                          failed, and asks the runner to remove the container.
@@ -23,6 +17,8 @@ Commands
                          (-v / --verbose adds reply_to and request)
   launch abort ID        drop a launch (exact id or unique prefix). If it is
                          running on a runner, the runner is told to abort it.
+  launch clear           drop all PENDING launches (nothing changes for launches
+                         that are already running on runners).
 
 Runner selectors accept an exact runner_id or a unique prefix of runner_id.
 Launch selectors accept an exact launch id or a unique prefix.
@@ -30,11 +26,11 @@ Launch selectors accept an exact launch id or a unique prefix.
 Usage
 -----
     python bin/launch_dispatcher_ctl.py runner ls
-    python bin/launch_dispatcher_ctl.py runner kick baki_1792615327.040
     python bin/launch_dispatcher_ctl.py runner abort baki_1792615327.040
     python bin/launch_dispatcher_ctl.py launch ls
     python bin/launch_dispatcher_ctl.py launch ls -v
     python bin/launch_dispatcher_ctl.py launch abort 19n_ppo_tr_frostbite_02:15_179...
+    python bin/launch_dispatcher_ctl.py launch clear
 
     # options may go before or after the subcommand
     python bin/launch_dispatcher_ctl.py --json launch ls
@@ -227,21 +223,6 @@ def cmd_runner_ls(client, args):
     print_table(headers, rows)
 
 
-def cmd_runner_kick(client, args):
-    response = client(dict(cmd='runner_kick', runner_id=args.runner_id))
-    if args.json:
-        print(json.dumps(response, ensure_ascii=False, indent=2))
-        return
-    print(f'runner  : {format_optional(response.get("runner_id", response.get("runner")))}')
-    print(f'host    : {format_optional(response.get("host"))}')
-    print(f'name    : {format_optional(response.get("name"))}')
-    print(f'launch  : {format_optional(response.get("launch_id"))}')
-    if response.get('launch_brought_back_to_pending'):
-        print('result  : kicked; launch brought back to PENDING')
-    else:
-        print('result  : kicked (no running launch)')
-
-
 def cmd_runner_abort(client, args):
     response = client(dict(cmd='runner_abort', runner_id=args.runner_id))
     if args.json:
@@ -274,6 +255,17 @@ def cmd_launch_abort(client, args):
     print(f'dropped : {"yes" if response.get("launch_dropped") else "no launch record"}')
 
 
+def cmd_launch_clear(client, args):
+    response = client(dict(cmd='launch_clear'))
+    if args.json:
+        print(json.dumps(response, ensure_ascii=False, indent=2))
+        return
+    cleared = response.get('cleared') or []
+    print(f'cleared : {len(cleared)}')
+    for launch_id in cleared:
+        print(f'  {launch_id}')
+
+
 def parse_args(argv):
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument('--rmq_connection_url', default=argparse.SUPPRESS,
@@ -304,10 +296,6 @@ def parse_args(argv):
     runner_sub = p_runner.add_subparsers(dest='action', required=True)
     p_rls = runner_sub.add_parser('ls', parents=[common], help='list active runners')
     p_rls.set_defaults(func=cmd_runner_ls)
-    p_rkick = runner_sub.add_parser('kick', parents=[common],
-                                    help='drop a runner from the active list')
-    p_rkick.add_argument('runner_id', help='runner id (exact or unique prefix)')
-    p_rkick.set_defaults(func=cmd_runner_kick)
     p_rabort = runner_sub.add_parser('abort', parents=[common],
                                      help='abort the launch the runner is executing')
     p_rabort.add_argument('runner_id', help='runner id (exact or unique prefix)')
@@ -321,6 +309,9 @@ def parse_args(argv):
                                      help='drop a launch (and abort it on its runner)')
     p_labort.add_argument('launch_id', help='launch id (exact or unique prefix)')
     p_labort.set_defaults(func=cmd_launch_abort)
+    p_lclear = launch_sub.add_parser('clear', parents=[common],
+                                     help='drop all PENDING launches')
+    p_lclear.set_defaults(func=cmd_launch_clear)
 
     return p.parse_args(argv)
 

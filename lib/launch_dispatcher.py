@@ -158,7 +158,6 @@ class LaunchDispatcher:
 
         # Runners management
         self.runners = {}  # runner_id -> LaunchRunner
-        self.kicked_runner_ids = set()  # runner ids ignored after `runner kick`
         self.eol_duration = eol_duration
         
         self.launches = {}
@@ -232,11 +231,6 @@ class LaunchDispatcher:
                 runner_id = os.path.basename(os.path.dirname(key))
                 assert len(runner_id) > 0
 
-                if runner_id in self.kicked_runner_ids:
-                    Logging.get().info(f'Ignoring heartbeat from kicked runner "{runner_id}"')
-                    self.delete_s3_object_with_retries(key)
-                    continue
-    
                 if not runner_id in self.runners:
                     # New runner
                     head = self.s3.head_object(Bucket=self.s3_bucket_name, Key=key)
@@ -366,12 +360,6 @@ class LaunchDispatcher:
                 key = obj['Key']
                 launch_id = os.path.basename(key)
                 runner_id = os.path.basename(os.path.dirname(key))
-                
-                if runner_id in self.kicked_runner_ids:
-                    Logging.get().info(f'Ignoring stale complete launch "{launch_id}" from kicked runner "{runner_id}"')
-                    self.delete_s3_object_with_retries(key)
-                    continue
-                
                 Logging.get().info(f'Processing complete launch "{launch_id}" from runner "{runner_id}"')
                 launch_result = self.s3.get_object(Bucket=self.s3_bucket_name, Key=key)
                 launch_result_metadata = launch_result['Metadata']
@@ -670,44 +658,6 @@ ENTRYPOINT ["python3", "script.py"]
         ]
         return dict(now=now, eol_duration=self.eol_duration, runners=runners)
 
-    def ctl_runner_kick(self, selector):
-        runner = self._resolve_runner(selector)
-        runner_id = runner.id
-        launch_id = runner.launch_id
-
-        self.kicked_runner_ids.add(runner_id)
-        del self.runners[runner_id]
-
-        launch_brought_back = False
-        
-        if launch_id is not None:
-            self._s3_delete_object_quietly(f'{self.key_prefix}/pending_launches/{runner_id}/{launch_id}')
-            
-            if launch_id in self.launches:
-                launch = self.launches[launch_id]
-                
-                if launch.status != LaunchStatus.RUNNING:
-                    Logging.get().warn(
-                        f'Inconsistency: launch "{launch_id}" assigned for kicked runner "{runner_id}" '
-                        f'has status={self._launch_status_name(launch.status)} which is not RUNNING!'
-                    )
-                
-                launch.status = LaunchStatus.PENDING
-                self.save_launches()
-                launch_brought_back = True
-                Logging.get().info(f'Launch "{launch_id}" brought back to PENDING status from kicked runner "{runner_id}"')
-            else:
-                Logging.get().warn(f'Kicked runner "{runner_id}" refers to unknown launch "{launch_id}"')
-
-        Logging.get().info(f'Runner "{runner_id}" kicked via ctl')
-        return dict(
-            runner_id=runner_id,
-            host=runner.host,
-            name=runner.name,
-            launch_id=launch_id,
-            launch_brought_back_to_pending=launch_brought_back,
-        )
-
     def ctl_runner_abort(self, selector):
         runner = self._resolve_runner(selector)
         launch_id = runner.launch_id
@@ -752,6 +702,24 @@ ENTRYPOINT ["python3", "script.py"]
             reason=f'Launch "{launch.id}" aborted via ctl',
         )
 
+    def ctl_launch_clear(self):
+        pending = sorted(
+            (l for l in self.launches.values() if l.status == LaunchStatus.PENDING),
+            key=lambda l: l.id,
+        )
+        cleared = []
+        
+        for launch in pending:
+            self._notify_launch_aborted(launch, [], f'Launch "{launch.id}" cleared via ctl')
+            del self.launches[launch.id]
+            cleared.append(launch.id)
+        
+        if cleared:
+            self.save_launches()
+            Logging.get().info(f'Cleared {len(cleared)} pending launch(es) via ctl: {", ".join(cleared)}')
+        
+        return dict(cleared=cleared, count=len(cleared))
+
     def on_ctl_request(self, ch, method, properties, body):
         Logging.get().debug(f'on_ctl_request: method={method}, properties={properties}, len(body)={len(body)}')
         reply_to = properties.reply_to
@@ -766,14 +734,14 @@ ENTRYPOINT ["python3", "script.py"]
             cmd = request.get('cmd')
             if cmd == 'runner_ls':
                 result = self.ctl_runner_ls()
-            elif cmd == 'runner_kick':
-                result = self.ctl_runner_kick(request.get('runner_id', request.get('name')))
             elif cmd == 'runner_abort':
                 result = self.ctl_runner_abort(request.get('runner_id', request.get('name')))
             elif cmd == 'launch_ls':
                 result = self.ctl_launch_ls()
             elif cmd == 'launch_abort':
                 result = self.ctl_launch_abort(request.get('launch_id'))
+            elif cmd == 'launch_clear':
+                result = self.ctl_launch_clear()
             else:
                 raise ValueError(f'unknown ctl command: {cmd!r}')
             response = dict(ok=True, **result)
