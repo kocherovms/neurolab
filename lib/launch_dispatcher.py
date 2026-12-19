@@ -109,7 +109,10 @@ class RunnersInfo:
     
 @dataclass(slots=True)
 class LaunchRunner:
+    id: str = None # unique ID across all hosts
+    host: str= None
     name: str = None
+    appeared_at: object = None
     eol_time: object = None # computed end of life time, extended by heartbeat
     launch_id: str = None # None - runner is idle, otherwise - it executes given launch
     launch_duration: int = None # how long launch is being run (seconds)
@@ -154,8 +157,8 @@ class LaunchDispatcher:
         self.key_prefix = key_prefix
 
         # Runners management
-        self.runners = {}  # runner_name -> LaunchRunner
-        self.kicked_runner_names = set()  # runner names ignored after `runner kick`
+        self.runners = {}  # runner_id -> LaunchRunner
+        self.kicked_runner_ids = set()  # runner ids ignored after `runner kick`
         self.eol_duration = eol_duration
         
         self.launches = {}
@@ -225,40 +228,45 @@ class LaunchDispatcher:
                     if duration_sep_index > -1:
                         running_launch_duration = lu.from_str(int, running_launch_id[duration_sep_index+1:], 0)
                         running_launch_id = running_launch_id[:duration_sep_index]
-                    
-                runner_name = os.path.basename(os.path.dirname(key))
-                assert len(runner_name) > 0
 
-                if runner_name in self.kicked_runner_names:
-                    Logging.get().info(f'Ignoring heartbeat from kicked runner "{runner_name}"')
+                runner_id = os.path.basename(os.path.dirname(key))
+                assert len(runner_id) > 0
+
+                if runner_id in self.kicked_runner_ids:
+                    Logging.get().info(f'Ignoring heartbeat from kicked runner "{runner_id}"')
                     self.delete_s3_object_with_retries(key)
                     continue
     
-                if not runner_name in self.runners:
+                if not runner_id in self.runners:
                     # New runner
+                    head = self.s3.head_object(Bucket=self.s3_bucket_name, Key=key)
+                    metadata = head.get('Metadata', {})
                     eol_time = heartbeat_time + self.eol_duration
     
                     if eol_time > my_time:
-                        self.runners[runner_name] = LaunchRunner(
-                            name=runner_name,
+                        self.runners[runner_id] = LaunchRunner(
+                            id=runner_id,
+                            host=metadata.get('host', '?'),
+                            name=metadata.get('name', '?'),
+                            appeared_at=my_time,
                             eol_time=eol_time,
                             launch_id=running_launch_id,
                             launch_duration=running_launch_duration,
                         )
-                        Logging.get().info(f'New runner "{runner_name}" with {lu.when(running_launch_id, f'running launch "{running_launch_id}" ({running_launch_duration}s)', 'no running launch')}')
+                        Logging.get().info(f'New runner "{runner_id}" with {lu.when(running_launch_id, f'running launch "{running_launch_id}" ({running_launch_duration}s)', 'no running launch')}')
 
                         if running_launch_id is not None:
-                            resurrections.append((runner_name, running_launch_id))
+                            resurrections.append((runner_id, running_launch_id))
                     else:
-                        Logging.get().debug(f'Ignoring stale heartbeat for "{runner_name}": {eol_time=}, {my_time=}, delta={my_time - eol_time}')
+                        Logging.get().debug(f'Ignoring stale heartbeat for "{runner_id}": {eol_time=}, {my_time=}, delta={my_time - eol_time}')
                 else:
                     # Update runner
-                    runner = self.runners[runner_name]
+                    runner = self.runners[runner_id]
                     runner.eol_time = heartbeat_time + self.eol_duration
                     runner.launch_duration = running_launch_duration
 
                     if runner.abort_launch_id is not None and running_launch_id is None:
-                        Logging.get().info(f'Runner "{runner_name}" is free after abort of a launch "{runner.abort_launch_id}"')
+                        Logging.get().info(f'Runner "{runner_id}" is free after abort of a launch "{runner.abort_launch_id}"')
                         runner.launch_id = None
                         runner.launch_duration = None
                         runner.abort_launch_id = None
@@ -267,64 +275,64 @@ class LaunchDispatcher:
 
             # Deal with runners which popped out with already running launch. This might happen when due to some problem (pause, network issues)
             # a heartbeat from this runner was not processed in time
-            for runner_name, launch_id in resurrections:
-                runner = self.runners[runner_name]
+            for runner_id, launch_id in resurrections:
+                runner = self.runners[runner_id]
                 assert runner.launch_id == launch_id
                 launch = self.launches.get(launch_id)
                 
                 if launch is not None:
                     if launch.status == LaunchStatus.RUNNING:
-                        concurrent_runners = list(filter(lambda r: r.launch_id == launch_id and r.name != runner_name, self.runners.values()))
+                        concurrent_runners = list(filter(lambda r: r.launch_id == launch_id and r.id != runner_id, self.runners.values()))
                         
                         if concurrent_runners:
                             # We have a situation when launch was redispatched to another runner. 
                             # In other words right now several runners run the same launch!!!
-                            runner_names = [runner_name]
-                            runner_names.extend(map(lambda r: r.name, concurrent_runners))
-                            Logging.get().warn(f'Launch "{launch_id}" is run by multiple runners: {', '.join(runner_names)}')
+                            runner_ids = [runner_id]
+                            runner_ids.extend(r.id for r in concurrent_runners)
+                            Logging.get().warn(f'Launch "{launch_id}" is run by multiple runners: {', '.join(runner_ids)}')
                         else:
-                            # Strange. Launch is running but no other runners exist. Seems runner_name is the only runner
-                            Logging.get().warn(f'Launch "{launch_id}" continues to run on "{runner_name}"')
+                            # Strange. Launch is running but no other runners exist. Seems runner_id is the only runner
+                            Logging.get().warn(f'Launch "{launch_id}" continues to run on "{runner_id}"')
                     elif launch.status == LaunchStatus.PENDING:
                         # Normal situation. Launch is pending but true runner is back
                         launch.status = LaunchStatus.RUNNING
-                        Logging.get().info(f'Launch "{launch_id}" is assigned back to run on "{runner_name}"')
+                        Logging.get().info(f'Launch "{launch_id}" is assigned back to run on "{runner_id}"')
                     else:
-                        Logging.get().warn(f'Launch "{launch_id}" has status={launch.status.name}, do not know how to settle inconsistency for "{runner_name}"')
+                        Logging.get().warn(f'Launch "{launch_id}" has status={launch.status.name}, do not know how to settle inconsistency for "{runner_id}"')
                 else:
                     # Do not know what to do with this launch (we have no one waiting on another side of RabbitMQ to send results to). Let the run finish on its own
-                    Logging.get().warn(f'Launch "{launch_id}" is orphaned, let it finishes on its own on "{runner_name}"')
+                    Logging.get().warn(f'Launch "{launch_id}" is orphaned, let it finishes on its own on "{runner_id}"')
     
             # Recyle dead runners
-            dead_runner_names = []
+            dead_runner_ids = []
             
-            for runner_name, runner in self.runners.items():
-                eol_time = self.runners[runner_name].eol_time
+            for runner_id, runner in self.runners.items():
+                eol_time = self.runners[runner_id].eol_time
                 
                 if eol_time < my_time:
-                    Logging.get().info(f'Runner "{runner_name}" is dead: {eol_time=}, {my_time=}, delta={my_time - eol_time}')
-                    dead_runner_names.append(runner_name)
+                    Logging.get().info(f'Runner "{runner_id}" is dead: {eol_time=}, {my_time=}, delta={my_time - eol_time}')
+                    dead_runner_ids.append(runner_id)
     
             # Move back launches from dead runners
-            for runner_name in dead_runner_names:
-                runner = self.runners[runner_name]
-                del self.runners[runner_name]
-                assert not runner_name in self.runners
+            for runner_id in dead_runner_ids:
+                runner = self.runners[runner_id]
+                del self.runners[runner_id]
+                assert not runner_id in self.runners
     
                 if runner.launch_id is not None:
                     launch_id = runner.launch_id
                     
                     if not launch_id in self.launches:
-                        Logging.get().warn(f'Dead runner "{runner_name}" refers to unknown launch "{launch_id}"')
+                        Logging.get().warn(f'Dead runner "{runner_id}" refers to unknown launch "{launch_id}"')
                     else:
                         launch = self.launches[launch_id]
                         
                         if launch.status != LaunchStatus.RUNNING:
-                            Logging.get().warn(f'Inconsistency: launch "{launch_id}" assigned for dead runner "{runner_name}" has status={launch.status.name} which is not RUNNING!')
+                            Logging.get().warn(f'Inconsistency: launch "{launch_id}" assigned for dead runner "{runner_id}" has status={launch.status.name} which is not RUNNING!')
     
                         launch.status = LaunchStatus.PENDING
                         is_launches_dirty = True
-                        Logging.get().info(f'Launch "{launch_id}" brought back to PENDING status from dead runner "{runner_name}"')
+                        Logging.get().info(f'Launch "{launch_id}" brought back to PENDING status from dead runner "{runner_id}"')
 
             # Get rid of multiple runs of the same launch
             for launch in filter(lambda l: l.status == LaunchStatus.RUNNING, self.launches.values()):
@@ -344,12 +352,12 @@ class LaunchDispatcher:
                     for abort_runner in concurrent_runners[1:]: # filter out the most long running launch, send abort requests to all remaining
                         if abort_runner.abort_launch_id != launch.id:
                             self.s3.put_object(
-                                Key=f'{self.key_prefix}/abort_launches/{abort_runner.name}/{launch.id}',
+                                Key=f'{self.key_prefix}/abort_launches/{abort_runner.id}/{launch.id}',
                                 Bucket=self.s3_bucket_name,
                                 Body=b'',
                             )
                             abort_runner.abort_launch_id = launch.id
-                            Logging.get().info(f'Abort of launch "{launch.id}" ({abort_runner.launch_duration}s) requested for runner "{abort_runner.name}"')
+                            Logging.get().info(f'Abort of launch "{launch.id}" ({abort_runner.launch_duration}s) requested for runner "{abort_runner.id}"')
                             
             # Collect launch results
             response = self.s3.list_objects_v2(Bucket=self.s3_bucket_name, Prefix=f'{self.key_prefix}/complete_launches')
@@ -357,25 +365,27 @@ class LaunchDispatcher:
             for obj in response.get('Contents', []):
                 key = obj['Key']
                 launch_id = os.path.basename(key)
-                runner_name = os.path.basename(os.path.dirname(key))
-                if runner_name in self.kicked_runner_names:
-                    Logging.get().info(f'Ignoring stale complete launch "{launch_id}" from kicked runner "{runner_name}"')
+                runner_id = os.path.basename(os.path.dirname(key))
+                
+                if runner_id in self.kicked_runner_ids:
+                    Logging.get().info(f'Ignoring stale complete launch "{launch_id}" from kicked runner "{runner_id}"')
                     self.delete_s3_object_with_retries(key)
                     continue
-                Logging.get().info(f'Processing complete launch "{launch_id}" from runner "{runner_name}"')
+                
+                Logging.get().info(f'Processing complete launch "{launch_id}" from runner "{runner_id}"')
                 launch_result = self.s3.get_object(Bucket=self.s3_bucket_name, Key=key)
                 launch_result_metadata = launch_result['Metadata']
                 Logging.get().debug(f'{launch_result_metadata=}')
                 launch_result_body = launch_result['Body'].read()
                 Logging.get().info(f'Launch result size={len(launch_result_body)}, {type(launch_result_body)=}')
     
-                if not runner_name in self.runners:
-                    Logging.get().warn(f'Unknown runner "{runner_name}", do not know which runner to mark free')
+                if not runner_id in self.runners:
+                    Logging.get().warn(f'Unknown runner "{runner_id}", do not know which runner to mark free')
                 else:
-                    self.runners[runner_name].launch_id = None
-                    self.runners[runner_name].launch_duration = None
-                    self.runners[runner_name].abort_launch_id = None
-                    Logging.get().info(f'Runner "{runner_name}" is marked free')
+                    self.runners[runner_id].launch_id = None
+                    self.runners[runner_id].launch_duration = None
+                    self.runners[runner_id].abort_launch_id = None
+                    Logging.get().info(f'Runner "{runner_id}" is marked free')
     
                 if not launch_id in self.launches:
                     Logging.get().warn(f'Unknown launch "{launch_id}", do not know where to return result')
@@ -391,7 +401,7 @@ class LaunchDispatcher:
                             is_ok=launch_result_metadata['is_ok'] == str(True),
                             error_message=launch_result_metadata.get('error_message', None),
                             error_code=lu.when(launch_result_metadata.get('error_code'), lambda: int(launch_result_metadata['error_code']), None),
-                            runner_name=launch_result_metadata['runner_name'],
+                            runner_id=launch_result_metadata.get('runner_id', launch_result_metadata.get('runner_name')),
                         ),
                     )
                     self.rmq_channel.basic_publish(
@@ -409,31 +419,31 @@ class LaunchDispatcher:
                 self.delete_s3_object_with_retries(key)
     
             # Dispatch pending launches to runners
-            free_runner_names = set(map(lambda kv: kv[0], filter(lambda kv: kv[1].launch_id is None, self.runners.items())))
-            busy_runners_count = len(self.runners) - len(free_runner_names)
+            free_runner_ids = set(map(lambda kv: kv[0], filter(lambda kv: kv[1].launch_id is None, self.runners.items())))
+            busy_runners_count = len(self.runners) - len(free_runner_ids)
             pending_launches = list(filter(lambda kv: kv[1].status == LaunchStatus.PENDING, self.launches.items()))
             running_launches_count = len(self.launches) - len(pending_launches)
-            Logging.get().debug(f'Runners (total=idle+busy): {len(self.runners)}={len(free_runner_names)}+{busy_runners_count}. ' + 
+            Logging.get().debug(f'Runners (total=idle+busy): {len(self.runners)}={len(free_runner_ids)}+{busy_runners_count}. ' + 
                                 f'Launches (total=pend+run): {len(self.launches)}={len(pending_launches)}+{running_launches_count}')
     
-            if free_runner_names:
+            if free_runner_ids:
                 for launch_id, launch in pending_launches:
-                    free_runner_name = free_runner_names.pop()
-                    free_runner = self.runners[free_runner_name]
+                    free_runner_id = free_runner_ids.pop()
+                    free_runner = self.runners[free_runner_id]
                     free_runner.launch_id = launch_id
                     free_runner.launch_duration = None
                     free_runner.abort_launch_id = None
                     self.s3.put_object(
-                        Key=f'{self.key_prefix}/pending_launches/{free_runner_name}/{launch_id}',
+                        Key=f'{self.key_prefix}/pending_launches/{free_runner_id}/{launch_id}',
                         Bucket=self.s3_bucket_name,
                         Body=json.dumps(launch.request).encode(),
                     )
     
                     launch.status = LaunchStatus.RUNNING
                     is_launches_dirty = True
-                    Logging.get().info(f'Launch "{launch_id}" dispatched to runner "{free_runner_name}"')
+                    Logging.get().info(f'Launch "{launch_id}" dispatched to runner "{free_runner_id}"')
     
-                    if not free_runner_names:
+                    if not free_runner_ids:
                         break
     
             if is_launches_dirty:
@@ -526,11 +536,11 @@ ENTRYPOINT ["python3", "script.py"]
         Logging.get().debug(f'on_runners_info: method={method}, properties={properties}, len(body)={len(body)}')
         reply_to = properties.reply_to
 
-        free_runner_names = set(map(lambda kv: kv[0], filter(lambda kv: kv[1].launch_id is None, self.runners.items())))
+        free_runner_ids = set(map(lambda kv: kv[0], filter(lambda kv: kv[1].launch_id is None, self.runners.items())))
         runners_info = dict(
             total=len(self.runners),
-            idle=len(free_runner_names),
-            busy=len(self.runners) - len(free_runner_names),
+            idle=len(free_runner_ids),
+            busy=len(self.runners) - len(free_runner_ids),
         )
         self.rmq_channel.basic_publish(
             exchange='', 
@@ -553,24 +563,24 @@ ENTRYPOINT ["python3", "script.py"]
 
     def _resolve_runner(self, selector):
         if selector is None or str(selector) == '':
-            raise ValueError('runner name is required')
+            raise ValueError('runner id is required')
         
         selector = str(selector)
         
         if selector in self.runners:
             return self.runners[selector]
         
-        matches = [r for r in self.runners.values() if r.name.startswith(selector)]
+        matches = [r for r in self.runners.values() if r.id.startswith(selector)]
         
         if len(matches) == 1:
             return matches[0]
         
         if len(matches) > 1:
-            names = ', '.join(sorted(r.name for r in matches))
-            raise ValueError(f'runner selector "{selector}" is ambiguous: {names}')
+            ids = ', '.join(sorted(r.id for r in matches))
+            raise ValueError(f'runner selector "{selector}" is ambiguous: {ids}')
         
-        names = ', '.join(sorted(self.runners))
-        raise ValueError(f'runner not found: "{selector}" (active runners: {names or "none"})')
+        ids = ', '.join(sorted(self.runners))
+        raise ValueError(f'runner not found: "{selector}" (active runner ids: {ids or "none"})')
 
     def _resolve_launch(self, selector):
         if selector is None or str(selector) == '':
@@ -598,7 +608,7 @@ ENTRYPOINT ["python3", "script.py"]
         except (botocore.exceptions.BotoCoreError, botocore.exceptions.ClientError) as e:
             Logging.get().warn(f'Failed to delete S3 object "{key}": {e}')
 
-    def _notify_launch_aborted(self, launch, runner_names, reason):
+    def _notify_launch_aborted(self, launch, runner_ids, reason):
         if not launch.reply_to:
             return
         
@@ -608,7 +618,7 @@ ENTRYPOINT ["python3", "script.py"]
                 is_ok=False,
                 error_message=reason,
                 error_code=1,
-                runner_name=runner_names[0] if runner_names else '',
+                runner_id=runner_ids[0] if runner_ids else '',
             ),
         )
         self.rmq_channel.basic_publish(
@@ -621,13 +631,13 @@ ENTRYPOINT ["python3", "script.py"]
 
     def _send_abort_request(self, runner, launch_id):
         self.s3.put_object(
-            Key=f'{self.key_prefix}/abort_launches/{runner.name}/{launch_id}',
+            Key=f'{self.key_prefix}/abort_launches/{runner.id}/{launch_id}',
             Bucket=self.s3_bucket_name,
             Body=b'',
         )
-        self._s3_delete_object_quietly(f'{self.key_prefix}/pending_launches/{runner.name}/{launch_id}')
+        self._s3_delete_object_quietly(f'{self.key_prefix}/pending_launches/{runner.id}/{launch_id}')
         runner.abort_launch_id = launch_id
-        Logging.get().info(f'Abort of launch "{launch_id}" ({runner.launch_duration}s) requested for runner "{runner.name}" via ctl')
+        Logging.get().info(f'Abort of launch "{launch_id}" ({runner.launch_duration}s) requested for runner "{runner.id}" via ctl')
 
     def _abort_launch(self, launch_id, reason):
         launch = self.launches.get(launch_id)
@@ -636,7 +646,7 @@ ENTRYPOINT ["python3", "script.py"]
         for runner in self.runners.values():
             if runner.launch_id == launch_id:
                 self._send_abort_request(runner, launch_id)
-                aborted_runners.append(runner.name)
+                aborted_runners.append(runner.id)
         
         aborted_runners.sort()
 
@@ -649,49 +659,51 @@ ENTRYPOINT ["python3", "script.py"]
         return dict(
             launch_id=launch_id,
             launch_dropped=launch is not None,
-            runner_names=aborted_runners,
+            runner_ids=aborted_runners,
         )
 
     def ctl_runner_ls(self):
         now = time.time()
         runners = [
             dataclasses.asdict(r)
-            for r in sorted(self.runners.values(), key=lambda r: r.name)
+            for r in sorted(self.runners.values(), key=lambda r: (r.host or '', r.name or '', r.id or ''))
         ]
         return dict(now=now, eol_duration=self.eol_duration, runners=runners)
 
     def ctl_runner_kick(self, selector):
         runner = self._resolve_runner(selector)
-        runner_name = runner.name
+        runner_id = runner.id
         launch_id = runner.launch_id
 
-        self.kicked_runner_names.add(runner_name)
-        del self.runners[runner_name]
+        self.kicked_runner_ids.add(runner_id)
+        del self.runners[runner_id]
 
         launch_brought_back = False
         
         if launch_id is not None:
-            self._s3_delete_object_quietly(f'{self.key_prefix}/pending_launches/{runner_name}/{launch_id}')
+            self._s3_delete_object_quietly(f'{self.key_prefix}/pending_launches/{runner_id}/{launch_id}')
             
             if launch_id in self.launches:
                 launch = self.launches[launch_id]
                 
                 if launch.status != LaunchStatus.RUNNING:
                     Logging.get().warn(
-                        f'Inconsistency: launch "{launch_id}" assigned for kicked runner "{runner_name}" '
+                        f'Inconsistency: launch "{launch_id}" assigned for kicked runner "{runner_id}" '
                         f'has status={self._launch_status_name(launch.status)} which is not RUNNING!'
                     )
                 
                 launch.status = LaunchStatus.PENDING
                 self.save_launches()
                 launch_brought_back = True
-                Logging.get().info(f'Launch "{launch_id}" brought back to PENDING status from kicked runner "{runner_name}"')
+                Logging.get().info(f'Launch "{launch_id}" brought back to PENDING status from kicked runner "{runner_id}"')
             else:
-                Logging.get().warn(f'Kicked runner "{runner_name}" refers to unknown launch "{launch_id}"')
+                Logging.get().warn(f'Kicked runner "{runner_id}" refers to unknown launch "{launch_id}"')
 
-        Logging.get().info(f'Runner "{runner_name}" kicked via ctl')
+        Logging.get().info(f'Runner "{runner_id}" kicked via ctl')
         return dict(
-            runner=runner_name,
+            runner_id=runner_id,
+            host=runner.host,
+            name=runner.name,
             launch_id=launch_id,
             launch_brought_back_to_pending=launch_brought_back,
         )
@@ -701,13 +713,15 @@ ENTRYPOINT ["python3", "script.py"]
         launch_id = runner.launch_id
         
         if launch_id is None:
-            raise ValueError(f'runner "{runner.name}" is idle; it is not executing a launch')
+            raise ValueError(f'runner "{runner.id}" is idle; it is not executing a launch')
         
         info = self._abort_launch(
             launch_id,
-            reason=f'Launch "{launch_id}" aborted via ctl (runner "{runner.name}")',
+            reason=f'Launch "{launch_id}" aborted via ctl (runner "{runner.id}")',
         )
-        info['runner'] = runner.name
+        info['runner_id'] = runner.id
+        info['host'] = runner.host
+        info['name'] = runner.name
         return info
 
     def ctl_launch_ls(self):
@@ -716,13 +730,13 @@ ENTRYPOINT ["python3", "script.py"]
         for launch in sorted(self.launches.values(), key=lambda l: l.id):
             matching = sorted(
                 (r for r in self.runners.values() if r.launch_id == launch.id),
-                key=lambda r: r.name,
+                key=lambda r: r.id,
             )
             durations = [r.launch_duration for r in matching if r.launch_duration is not None]
             launches.append(dict(
                 id=launch.id,
                 status=self._launch_status_name(launch.status),
-                runners=[r.name for r in matching],
+                runners=[r.id for r in matching],
                 launch_duration=max(durations) if durations else None,
                 aborting=any(r.abort_launch_id == launch.id for r in matching),
                 reply_to=launch.reply_to,
@@ -753,9 +767,9 @@ ENTRYPOINT ["python3", "script.py"]
             if cmd == 'runner_ls':
                 result = self.ctl_runner_ls()
             elif cmd == 'runner_kick':
-                result = self.ctl_runner_kick(request.get('name'))
+                result = self.ctl_runner_kick(request.get('runner_id', request.get('name')))
             elif cmd == 'runner_abort':
-                result = self.ctl_runner_abort(request.get('name'))
+                result = self.ctl_runner_abort(request.get('runner_id', request.get('name')))
             elif cmd == 'launch_ls':
                 result = self.ctl_launch_ls()
             elif cmd == 'launch_abort':

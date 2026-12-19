@@ -4,14 +4,16 @@ import io
 import json
 import time
 import argparse
-import socket
 from enum import IntEnum, auto
 import dataclasses
 from dataclasses import dataclass
 import logging
 import threading
+import secrets
+import string
 import random
 import pickle
+import re
 
 import boto3
 import botocore
@@ -26,10 +28,12 @@ from logging_utils import *
 import command_listener
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--name_prefix', type=str, default=None)
+parser.add_argument('--runner_name', type=str) # short numerical name of runner, e.g. 1 or 2.1
+parser.add_argument('--hostname', type=str) # hostname of container (reported to tensorboard within "config" section)
+parser.add_argument('--id_prefix', type=str, default=None) # optional prefix for runner id
 parser.add_argument('--s3_endpoint_url', type=str, default='https://s3.ru-7.storage.selcloud.ru:443')
 parser.add_argument('--s3_bucket_name', type=str, default='neurolab')
-parser.add_argument('--key_prefix', type=str, default='runners')
+parser.add_argument('--s3_key_prefix', type=str, default='runners')
 parser.add_argument('--heartbeat_interval', type=int, default=30)
 parser.add_argument('--check_interval', type=int, default=10)
 parser.add_argument('--log_level', type=str, default='info')
@@ -38,8 +42,6 @@ parser.add_argument('--user', type=str, default=None) # user in form of user_id:
 parser.add_argument('--mps', action='store_true') # use nvidia MPS server
 parser.add_argument('--gpu', type=int, default=None) # which GPU to use (None means default/first one)
 parser.add_argument('--cpuset_cpus', type=str, default=None) # value of cpuset_cpus to forward to container
-parser.add_argument('--hostname', type=str, default=None) # hostname of container (reported to tensorboard within "config" section)
-parser.add_argument('--container_name_suffix', type=str, default=None) # suffix to append to name of launched container 
 parser.add_argument('--max_failed_heartbeats_count', type=int, default=5) # how many heartbeats failures in a row must happen before give up
 parser.add_argument('--max_failed_pending_launch_gets_count', type=int, default=10) # how many failed attempts to get a pending launch in a row must happen before give up
 parser.add_argument('--max_failed_result_uploads_count', type=int, default=10) # how many failed attempts to upload result of a launch in a row must happen before give up
@@ -63,11 +65,35 @@ LOG.enable('stdout', False)
 LOG.enable('verbose_stdout', True)
 LOG.set_log_level('all', logging.getLevelName(args.log_level.upper()))
 
-name_prefix = lu.coalesce(args.name_prefix, socket.gethostname())
-runner_name = f'{name_prefix}_{time.time():.3f}'
-LOG(f'Runner "{runner_name}" starting')
+assert args.runner_name, '--runner_name must be not empty'
+assert re.fullmatch(r'\d+(\.\d+)*', args.runner_name), f'Invalid {args.runner_name=}'
+
+assert args.hostname, '--hostname must be not empty'
+assert re.fullmatch(r'[a-z][a-z0-9._-]*', args.hostname), f'Invalid hostname: {args.hostname}'
+
+id_alphabet = string.ascii_lowercase + string.digits
+runner_id_core = ''.join(secrets.choice(id_alphabet) for _ in range(10))
+
+if args.id_prefix:
+    runner_id = args.id_prefix + runner_id_core
+else:
+    runner_id = f'{args.hostname}_{args.runner_name}_{runner_id_core}'
+    
+LOG(f'Runner "{runner_id}" starting')
 
 docker_client = docker.from_env()
+
+for known_prefix in ('launch_runner', 'lr'):
+    self_container_name = f'{known_prefix}{args.runner_name}'
+    
+    try:
+        self_container = docker_client.containers.get(self_container_name)
+        LOG(f'{self_container_name=}, {self_container.short_id=}')
+        break
+    except NotFound:
+        continue
+else:
+    assert False, 'Failed to resolve self_container_name'
 
 def check_gpu_presence():
     test_request = docker.types.DeviceRequest(
@@ -158,14 +184,14 @@ class ResultMetadata:
     is_ok: bool = None
     error_message: str = None
     error_code: int = None
-    runner_name: str = None
+    runner_id: str = None
 
     def asdict(self):
         return dict(
             is_ok=str(self.is_ok), 
             error_message=lu.coalesce(self.error_message, ''), 
             error_code=lu.when(self.error_code, lambda: str(self.error_code),  ''),
-            runner_name=runner_name,
+            runner_id=runner_id,
         )
 
 # To be called in a separate thread (to avoid block if main process)
@@ -188,7 +214,7 @@ def pull_image(image_name, pull_result, finish_event):
 def pause_self():
     global is_pause_requested
     is_pause_requested = False
-    self_container_name = f'launch_runner{args.container_name_suffix}'
+    assert self_container_name
     self_container = docker_client.containers.get(self_container_name)
     LOG(f'Pausing self-container "{self_container_name}" ({self_container.short_id})')
     self_container.pause()
@@ -211,13 +237,17 @@ while True:
     if (my_time - last_heartbeat_time) > args.heartbeat_interval:
         try:
             heartbeat_key = (
-                f'{args.key_prefix}/heartbeats/{runner_name}/{int(my_time)}' + 
+                f'{args.s3_key_prefix}/heartbeats/{runner_id}/{int(my_time)}' + 
                 f'{lu.when(launch_id is not None, lambda: '_' + launch_id + '|' + str(int(my_time - launch_start_time)), '')}'
             )
             s3.put_object(
                 Key=heartbeat_key,
                 Bucket=args.s3_bucket_name,
                 Body=b'',
+                Metadata=dict(
+                    host=args.hostname,
+                    name=args.runner_name,
+                ),
             )
             LOG.debug(
                 f'Heartbeat sent "{heartbeat_key}", ' +
@@ -249,7 +279,7 @@ while True:
 
         try:
             s3_context = 'list_objects_v2'
-            response = s3.list_objects_v2(Bucket=args.s3_bucket_name, Prefix=f'{args.key_prefix}/pending_launches/{runner_name}')
+            response = s3.list_objects_v2(Bucket=args.s3_bucket_name, Prefix=f'{args.s3_key_prefix}/pending_launches/{runner_id}')
 
             for obj in response.get('Contents', []):
                 key = obj['Key']
@@ -313,10 +343,10 @@ while True:
                         is_ok=False, 
                         error_message=f'Failed to pull launch image: {pull_result.error_message}', 
                         error_code=1,
-                        runner_name=runner_name,
+                        runner_id=runner_id,
                     )
                     run_result = dict(
-                        Key=f'{args.key_prefix}/complete_launches/{runner_name}/{launch_id}',
+                        Key=f'{args.s3_key_prefix}/complete_launches/{runner_id}/{launch_id}',
                         Bucket=args.s3_bucket_name, 
                         Body=b'',
                         ContentType='application/octet-stream',
@@ -357,7 +387,7 @@ while True:
                             )
     
                             image_version = launch['launch_image'].split(':')[-1]
-                            kwargs['name'] = f'{generate_word_triplet()}_{image_version}_{lu.coalesce(args.container_name_suffix, 'unk')}'
+                            kwargs['name'] = f'{generate_word_triplet()}_{image_version}_{args.runner_name}'
     
                             if args.user is not None:
                                 kwargs['user'] = args.user
@@ -379,9 +409,9 @@ while True:
     
                             if args.cpuset_cpus is not None:
                                 kwargs['cpuset_cpus'] = args.cpuset_cpus
-    
-                            if args.hostname is not None:
-                                kwargs['hostname'] = args.hostname
+
+                            assert args.hostname is not None
+                            kwargs['hostname'] = f'{args.hostname}_{args.runner_name}'
     
                             LOG.debug(f'Starting container with params: {kwargs}')
                             container = docker_client.containers.run(**kwargs)
@@ -396,10 +426,10 @@ while True:
                                 is_ok=False, 
                                 error_message=error_message, 
                                 error_code=1, 
-                                runner_name=runner_name,
+                                runner_id=runner_id,
                             )
                             run_result = dict(
-                                Key=f'{args.key_prefix}/complete_launches/{runner_name}/{launch_id}',
+                                Key=f'{args.s3_key_prefix}/complete_launches/{runner_id}/{launch_id}',
                                 Bucket=args.s3_bucket_name, 
                                 Body=b'',
                                 ContentType='application/octet-stream',
@@ -439,7 +469,7 @@ while True:
 
         if not is_run_over:
             try:
-                response = s3.list_objects_v2(Bucket=args.s3_bucket_name, Prefix=f'{args.key_prefix}/abort_launches/{runner_name}')
+                response = s3.list_objects_v2(Bucket=args.s3_bucket_name, Prefix=f'{args.s3_key_prefix}/abort_launches/{runner_id}')
     
                 for obj in response.get('Contents', []):
                     key = obj['Key']
@@ -454,7 +484,7 @@ while True:
             response = b''
             
             if is_container_lost:
-                metadata = ResultMetadata(is_ok=False, error_message='Container is lost', error_code=1, runner_name=runner_name)
+                metadata = ResultMetadata(is_ok=False, error_message='Container is lost', error_code=1, runner_id=runner_id)
             else:
                 exit_attrs = container.attrs["State"]
                 LOG.debug(f'{exit_attrs=}')
@@ -465,9 +495,9 @@ while True:
                 if exit_code != 0:
                     error_message = exit_attrs['Error']
                     error_message = lu.when(error_message is None or error_message == '', f'See logs of container "{container.name}" ({container.short_id})', error_message)
-                    metadata = ResultMetadata(is_ok=False, error_message=error_message, error_code=exit_code, runner_name=runner_name)
+                    metadata = ResultMetadata(is_ok=False, error_message=error_message, error_code=exit_code, runner_id=runner_id)
                 else:
-                    metadata = ResultMetadata(is_ok=True, runner_name=runner_name)
+                    metadata = ResultMetadata(is_ok=True, runner_id=runner_id)
             
                     if 'result_fname' in launch:
                         result_fname = launch['result_fname']
@@ -490,7 +520,7 @@ while True:
                                 is_ok=False, 
                                 error_message=f'Failed to fetch result file "{result_fname}" in container: {str(e)}', 
                                 error_code=1,
-                                runner_name=runner_name,
+                                runner_id=runner_id,
                             )
                             LOG.error(metadata.error_message)
 
@@ -505,7 +535,7 @@ while True:
                     response.seek(0)
                     
             run_result = dict(
-                Key=f'{args.key_prefix}/complete_launches/{runner_name}/{launch_id}',
+                Key=f'{args.s3_key_prefix}/complete_launches/{runner_id}/{launch_id}',
                 Bucket=args.s3_bucket_name, 
                 Body=response,
                 ContentType='application/octet-stream',

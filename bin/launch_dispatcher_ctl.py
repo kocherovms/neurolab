@@ -7,24 +7,25 @@ Talks to the running launch_dispatcher over RabbitMQ (queue
 Commands
 --------
   runner ls              list active runners (dispatcher's view):
-                         name, eol_time, eol_in, launch_id, launch_duration,
-                         abort_launch_id
-  runner kick NAME       remove a runner from the active list as if its
+                         runner_id, host, name, appeared_at, eol_time, eol_in,
+                         launch_id, launch_duration, abort_launch_id
+  runner kick RUNNER_ID  remove a runner from the active list as if its
                          heartbeats stopped long ago and it fell off: the
                          runner is dropped, its launch (if any) is brought back
                          to PENDING so it can be dispatched again. Subsequent
                          heartbeats from the kicked runner are ignored until
                          the dispatcher restarts.
-  runner abort NAME      abort the launch the runner is currently executing:
+  runner abort RUNNER_ID abort the launch the runner is currently executing:
                          dispatcher drops the launch, tells the waiter it
                          failed, and asks the runner to remove the container.
   launch ls              list launches known to the dispatcher:
-                         id, status, runner(s), launch_duration, aborting,
-                         reply_to, request
+                         id, status, runner_id(s), launch_duration, aborting
+                         (-v / --verbose adds reply_to and request)
   launch abort ID        drop a launch (exact id or unique prefix). If it is
                          running on a runner, the runner is told to abort it.
 
-Runner and launch selectors accept an exact name/id or a unique prefix.
+Runner selectors accept an exact runner_id or a unique prefix of runner_id.
+Launch selectors accept an exact launch id or a unique prefix.
 
 Usage
 -----
@@ -32,6 +33,7 @@ Usage
     python bin/launch_dispatcher_ctl.py runner kick baki_1792615327.040
     python bin/launch_dispatcher_ctl.py runner abort baki_1792615327.040
     python bin/launch_dispatcher_ctl.py launch ls
+    python bin/launch_dispatcher_ctl.py launch ls -v
     python bin/launch_dispatcher_ctl.py launch abort 19n_ppo_tr_frostbite_02:15_179...
 
     # options may go before or after the subcommand
@@ -52,7 +54,6 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
 
 import pika
 
@@ -128,13 +129,27 @@ def format_time(ts):
     if ts is None:
         return '-'
     try:
-        return datetime.fromtimestamp(float(ts), timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+        return time.strftime('%Y-%m-%d %H:%M:%S %Z', time.localtime(float(ts)))
     except (TypeError, ValueError, OSError):
         return str(ts)
 
 
 def format_optional(v):
     return '-' if v is None else str(v)
+
+
+def format_duration(seconds):
+    if seconds is None:
+        return '-'
+    try:
+        total = int(round(float(seconds)))
+    except (TypeError, ValueError):
+        return str(seconds)
+    sign = '-' if total < 0 else ''
+    total = abs(total)
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f'{sign}{hours:02d}:{minutes:02d}:{secs:02d}'
 
 
 def compact_json(v):
@@ -156,7 +171,10 @@ def print_table(headers, rows):
 
 def format_runners(response):
     now = response.get('now')
-    headers = ['name', 'eol_time', 'eol_in', 'launch_id', 'launch_duration', 'abort_launch_id']
+    headers = [
+        'runner_id', 'host', 'name', 'appeared_at', 'eol_time', 'eol_in',
+        'launch_id', 'launch_duration', 'abort_launch_id',
+    ]
     rows = []
     for r in response.get('runners', []):
         eol_time = r.get('eol_time')
@@ -164,30 +182,39 @@ def format_runners(response):
         if eol_time is not None and now is not None:
             eol_in = f'{eol_time - now:.1f}'
         rows.append([
+            r.get('id') or r.get('name') or '-',
+            r.get('host') or '-',
             r.get('name') or '-',
+            format_time(r.get('appeared_at')),
             format_time(eol_time),
             eol_in,
             format_optional(r.get('launch_id')),
-            format_optional(r.get('launch_duration')),
+            format_duration(r.get('launch_duration')),
             format_optional(r.get('abort_launch_id')),
         ])
     return headers, rows
 
 
-def format_launches(response):
-    headers = ['id', 'status', 'runner', 'launch_duration', 'aborting', 'reply_to', 'request']
+def format_launches(response, verbose=False):
+    headers = ['id', 'status', 'runner_id', 'launch_duration', 'aborting']
+    if verbose:
+        headers += ['reply_to', 'request']
     rows = []
     for l in response.get('launches', []):
         runners = l.get('runners') or []
-        rows.append([
+        row = [
             l.get('id') or '-',
             l.get('status') or '-',
             ','.join(runners) if runners else '-',
-            format_optional(l.get('launch_duration')),
+            format_duration(l.get('launch_duration')),
             'yes' if l.get('aborting') else 'no',
-            format_optional(l.get('reply_to')),
-            compact_json(l.get('request')),
-        ])
+        ]
+        if verbose:
+            row += [
+                format_optional(l.get('reply_to')),
+                compact_json(l.get('request')),
+            ]
+        rows.append(row)
     return headers, rows
 
 
@@ -201,11 +228,13 @@ def cmd_runner_ls(client, args):
 
 
 def cmd_runner_kick(client, args):
-    response = client(dict(cmd='runner_kick', name=args.name))
+    response = client(dict(cmd='runner_kick', runner_id=args.runner_id))
     if args.json:
         print(json.dumps(response, ensure_ascii=False, indent=2))
         return
-    print(f'runner  : {response.get("runner")}')
+    print(f'runner  : {format_optional(response.get("runner_id", response.get("runner")))}')
+    print(f'host    : {format_optional(response.get("host"))}')
+    print(f'name    : {format_optional(response.get("name"))}')
     print(f'launch  : {format_optional(response.get("launch_id"))}')
     if response.get('launch_brought_back_to_pending'):
         print('result  : kicked; launch brought back to PENDING')
@@ -214,13 +243,15 @@ def cmd_runner_kick(client, args):
 
 
 def cmd_runner_abort(client, args):
-    response = client(dict(cmd='runner_abort', name=args.name))
+    response = client(dict(cmd='runner_abort', runner_id=args.runner_id))
     if args.json:
         print(json.dumps(response, ensure_ascii=False, indent=2))
         return
-    print(f'runner  : {response.get("runner")}')
+    print(f'runner  : {format_optional(response.get("runner_id", response.get("runner")))}')
+    print(f'host    : {format_optional(response.get("host"))}')
+    print(f'name    : {format_optional(response.get("name"))}')
     print(f'launch  : {response.get("launch_id")}')
-    print(f'aborted : {", ".join(response.get("runner_names") or []) or "no runner"}')
+    print(f'aborted : {", ".join(response.get("runner_ids") or []) or "no runner"}')
     print(f'dropped : {"yes" if response.get("launch_dropped") else "no launch record"}')
 
 
@@ -229,7 +260,7 @@ def cmd_launch_ls(client, args):
     if args.json:
         print(json.dumps(response, ensure_ascii=False, indent=2))
         return
-    headers, rows = format_launches(response)
+    headers, rows = format_launches(response, verbose=args.verbose)
     print_table(headers, rows)
 
 
@@ -239,7 +270,7 @@ def cmd_launch_abort(client, args):
         print(json.dumps(response, ensure_ascii=False, indent=2))
         return
     print(f'launch  : {response.get("launch_id")}')
-    print(f'aborted : {", ".join(response.get("runner_names") or []) or "no runner"}')
+    print(f'aborted : {", ".join(response.get("runner_ids") or []) or "no runner"}')
     print(f'dropped : {"yes" if response.get("launch_dropped") else "no launch record"}')
 
 
@@ -251,6 +282,8 @@ def parse_args(argv):
                         help='seconds to wait for the dispatcher reply (default 10)')
     common.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
                         help='JSON output')
+    common.add_argument('-v', '--verbose', action='store_true', default=argparse.SUPPRESS,
+                        help='verbose output (launch ls: add reply_to and request)')
 
     p = argparse.ArgumentParser(
         prog='launch_dispatcher_ctl.py',
@@ -262,6 +295,8 @@ def parse_args(argv):
     p.add_argument('--timeout', type=float, default=10.0,
                    help='seconds to wait for the dispatcher reply (default 10)')
     p.add_argument('--json', action='store_true', help='JSON output')
+    p.add_argument('-v', '--verbose', action='store_true',
+                   help='verbose output (launch ls: add reply_to and request)')
 
     sub = p.add_subparsers(dest='group', required=True)
 
@@ -271,11 +306,11 @@ def parse_args(argv):
     p_rls.set_defaults(func=cmd_runner_ls)
     p_rkick = runner_sub.add_parser('kick', parents=[common],
                                     help='drop a runner from the active list')
-    p_rkick.add_argument('name', help='runner name (exact or unique prefix)')
+    p_rkick.add_argument('runner_id', help='runner id (exact or unique prefix)')
     p_rkick.set_defaults(func=cmd_runner_kick)
     p_rabort = runner_sub.add_parser('abort', parents=[common],
                                      help='abort the launch the runner is executing')
-    p_rabort.add_argument('name', help='runner name (exact or unique prefix)')
+    p_rabort.add_argument('runner_id', help='runner id (exact or unique prefix)')
     p_rabort.set_defaults(func=cmd_runner_abort)
 
     p_launch = sub.add_parser('launch', help='launch commands')
