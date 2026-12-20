@@ -238,7 +238,7 @@ while True:
         try:
             heartbeat_key = (
                 f'{args.s3_key_prefix}/heartbeats/{runner_id}/{int(my_time)}' + 
-                f'{lu.when(launch_id is not None, lambda: '_' + launch_id + '|' + str(int(my_time - launch_start_time)), '')}'
+                f'{lu.when(launch_id is not None, lambda: '_' + launch_id + '|' + str(int(my_time - launch_start_time)) + '|' + container.name, '')}'
             )
             s3.put_object(
                 Key=heartbeat_key,
@@ -388,6 +388,7 @@ while True:
     
                             image_version = launch['launch_image'].split(':')[-1]
                             kwargs['name'] = f'{generate_word_triplet()}_{image_version}_{args.runner_name}'
+                            env_vars['CONTAINER_NAME'] = kwargs['name']
     
                             if args.user is not None:
                                 kwargs['user'] = args.user

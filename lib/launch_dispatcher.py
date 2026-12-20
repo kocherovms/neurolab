@@ -8,6 +8,7 @@ import dataclasses
 from dataclasses import dataclass
 import subprocess
 import tempfile
+import secrets
 
 import pika
 import boto3
@@ -126,6 +127,7 @@ class LaunchStatus(IntEnum):
 @dataclass(slots=True)
 class Launch:
     id: str = None
+    created_at: object = None
     reply_to: str = None
     status: object = None
     request: object = None
@@ -221,12 +223,14 @@ class LaunchDispatcher:
                 else:
                     assert sep_index > 0, sep_index
                     heartbeat_time = lu.from_str(int, key_payload[:sep_index], 0)
-                    running_launch_id = key_payload[sep_index+1:]
-                    duration_sep_index = running_launch_id.find('|')
+                    heartbeat_launch_info = key_payload[sep_index+1:].split('|')
+                    running_launch_id = heartbeat_launch_info[0]
 
-                    if duration_sep_index > -1:
-                        running_launch_duration = lu.from_str(int, running_launch_id[duration_sep_index+1:], 0)
-                        running_launch_id = running_launch_id[:duration_sep_index]
+                    if len(heartbeat_launch_info) > 1:
+                        running_launch_duration = lu.from_str(int, heartbeat_launch_info[1], 0)
+
+                    if len(heartbeat_launch_info) > 2:
+                        running_launch_container_name = heartbeat_launch_info[2]
 
                 runner_id = os.path.basename(os.path.dirname(key))
                 assert len(runner_id) > 0
@@ -497,9 +501,13 @@ ENTRYPOINT ["python3", "script.py"]
     
             if not 'launch_image' in request:
                 raise self.BadLaunchRequest(f'"launch_image" is missing in request')
+
+            id_alphabet = string.ascii_lowercase + string.digits
+            launch_id_core = ''.join(secrets.choice(id_alphabet) for _ in range(10))
                 
             launch = Launch(
-                id=f'{os.path.basename(request['launch_image'])}_{time.time():.3f}',
+                id=f'{os.path.basename(request['launch_image'])}_{launch_id_core}',
+                created_at=time.time(),
                 reply_to=reply_to,
                 status=LaunchStatus.PENDING,
                 request=request,
