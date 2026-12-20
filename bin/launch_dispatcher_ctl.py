@@ -8,12 +8,13 @@ Commands
 --------
   runner ls              list active runners (dispatcher's view):
                          runner_id, host, name, appeared_at, eol_time, eol_in,
-                         launch_id, launch_duration, abort_launch_id
+                         launch_id, duration, container_name, abort_launch_id
   runner abort RUNNER_ID abort the launch the runner is currently executing:
                          dispatcher drops the launch, tells the waiter it
                          failed, and asks the runner to remove the container.
   launch ls              list launches known to the dispatcher:
-                         id, status, runner_id(s), launch_duration, aborting
+                         id, created_at, status, runner_id(s), duration,
+                         container_name, aborting
                          (-v / --verbose adds reply_to and request)
   launch abort ID        drop a launch (exact id or unique prefix). If it is
                          running on a runner, the runner is told to abort it.
@@ -169,7 +170,7 @@ def format_runners(response):
     now = response.get('now')
     headers = [
         'runner_id', 'host', 'name', 'appeared_at', 'eol_time', 'eol_in',
-        'launch_id', 'launch_duration', 'abort_launch_id',
+        'launch_id', 'duration', 'container_name', 'abort_launch_id',
     ]
     rows = []
     for r in response.get('runners', []):
@@ -186,13 +187,14 @@ def format_runners(response):
             eol_in,
             format_optional(r.get('launch_id')),
             format_duration(r.get('launch_duration')),
+            format_optional(r.get('launch_container_name')),
             format_optional(r.get('abort_launch_id')),
         ])
     return headers, rows
 
 
 def format_launches(response, verbose=False):
-    headers = ['id', 'status', 'runner_id', 'launch_duration', 'aborting']
+    headers = ['id', 'created_at', 'status', 'runner_id', 'duration', 'container_name', 'aborting']
     if verbose:
         headers += ['reply_to', 'request']
     rows = []
@@ -200,9 +202,11 @@ def format_launches(response, verbose=False):
         runners = l.get('runners') or []
         row = [
             l.get('id') or '-',
+            format_time(l.get('created_at')),
             l.get('status') or '-',
             ','.join(runners) if runners else '-',
             format_duration(l.get('launch_duration')),
+            format_optional(l.get('launch_container_name')),
             'yes' if l.get('aborting') else 'no',
         ]
         if verbose:

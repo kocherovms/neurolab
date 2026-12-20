@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import subprocess
 import tempfile
 import secrets
+import string
 
 import pika
 import boto3
@@ -117,6 +118,7 @@ class LaunchRunner:
     eol_time: object = None # computed end of life time, extended by heartbeat
     launch_id: str = None # None - runner is idle, otherwise - it executes given launch
     launch_duration: int = None # how long launch is being run (seconds)
+    launch_container_name: str = None # which container is currently being run by runner
     abort_launch_id: str = None # id of launch to abort
 
 class LaunchStatus(IntEnum):
@@ -133,7 +135,7 @@ class Launch:
     request: object = None
 
 class LaunchDispatcher:
-    def __init__(self, rmq_connection_url, s3_endpoint_url, s3_bucket_name, key_prefix, launches_fname, eol_duration):
+    def __init__(self, rmq_connection_url, s3_endpoint_url, s3_bucket_name, s3_key_prefix, launches_fname, eol_duration):
         self.rmq_connection_parameters = pika.URLParameters(rmq_connection_url)
         self.rmq_connection = pika.BlockingConnection(self.rmq_connection_parameters)
         self.rmq_connection.call_later(delay=1, callback=self.on_idle)
@@ -156,7 +158,7 @@ class LaunchDispatcher:
 
         self.s3 = boto3.client('s3', endpoint_url=s3_endpoint_url)
         self.s3_bucket_name = s3_bucket_name
-        self.key_prefix = key_prefix
+        self.s3_key_prefix = s3_key_prefix
 
         # Runners management
         self.runners = {}  # runner_id -> LaunchRunner
@@ -207,11 +209,12 @@ class LaunchDispatcher:
 
         try:
             # Update state of runners - find out which are alive/dead
-            response = self.s3.list_objects_v2(Bucket=self.s3_bucket_name, Prefix=f'{self.key_prefix}/heartbeats')
+            response = self.s3.list_objects_v2(Bucket=self.s3_bucket_name, Prefix=f'{self.s3_key_prefix}/heartbeats')
     
             for obj in response.get('Contents', []):
                 running_launch_id = None
                 running_launch_duration = None
+                running_launch_container_name = None
                 
                 key = obj['Key']
                 Logging.get().debug(f'Processing heartbeat "{key}"')
@@ -250,6 +253,7 @@ class LaunchDispatcher:
                             eol_time=eol_time,
                             launch_id=running_launch_id,
                             launch_duration=running_launch_duration,
+                            launch_container_name=running_launch_container_name,
                         )
                         Logging.get().info(f'New runner "{runner_id}" with {lu.when(running_launch_id, f'running launch "{running_launch_id}" ({running_launch_duration}s)', 'no running launch')}')
 
@@ -262,11 +266,13 @@ class LaunchDispatcher:
                     runner = self.runners[runner_id]
                     runner.eol_time = heartbeat_time + self.eol_duration
                     runner.launch_duration = running_launch_duration
+                    runner.launch_container_name = running_launch_container_name
 
                     if runner.abort_launch_id is not None and running_launch_id is None:
                         Logging.get().info(f'Runner "{runner_id}" is free after abort of a launch "{runner.abort_launch_id}"')
                         runner.launch_id = None
                         runner.launch_duration = None
+                        runner.launch_container_name = None
                         runner.abort_launch_id = None
 
                 self.delete_s3_object_with_retries(key)
@@ -350,7 +356,7 @@ class LaunchDispatcher:
                     for abort_runner in concurrent_runners[1:]: # filter out the most long running launch, send abort requests to all remaining
                         if abort_runner.abort_launch_id != launch.id:
                             self.s3.put_object(
-                                Key=f'{self.key_prefix}/abort_launches/{abort_runner.id}/{launch.id}',
+                                Key=f'{self.s3_key_prefix}/abort_launches/{abort_runner.id}/{launch.id}',
                                 Bucket=self.s3_bucket_name,
                                 Body=b'',
                             )
@@ -358,7 +364,7 @@ class LaunchDispatcher:
                             Logging.get().info(f'Abort of launch "{launch.id}" ({abort_runner.launch_duration}s) requested for runner "{abort_runner.id}"')
                             
             # Collect launch results
-            response = self.s3.list_objects_v2(Bucket=self.s3_bucket_name, Prefix=f'{self.key_prefix}/complete_launches')
+            response = self.s3.list_objects_v2(Bucket=self.s3_bucket_name, Prefix=f'{self.s3_key_prefix}/complete_launches')
     
             for obj in response.get('Contents', []):
                 key = obj['Key']
@@ -376,6 +382,7 @@ class LaunchDispatcher:
                 else:
                     self.runners[runner_id].launch_id = None
                     self.runners[runner_id].launch_duration = None
+                    self.runners[runner_id].launch_container_name = None
                     self.runners[runner_id].abort_launch_id = None
                     Logging.get().info(f'Runner "{runner_id}" is marked free')
     
@@ -424,9 +431,10 @@ class LaunchDispatcher:
                     free_runner = self.runners[free_runner_id]
                     free_runner.launch_id = launch_id
                     free_runner.launch_duration = None
+                    free_runner.launch_container_name = None
                     free_runner.abort_launch_id = None
                     self.s3.put_object(
-                        Key=f'{self.key_prefix}/pending_launches/{free_runner_id}/{launch_id}',
+                        Key=f'{self.s3_key_prefix}/pending_launches/{free_runner_id}/{launch_id}',
                         Bucket=self.s3_bucket_name,
                         Body=json.dumps(launch.request).encode(),
                     )
@@ -627,11 +635,11 @@ ENTRYPOINT ["python3", "script.py"]
 
     def _send_abort_request(self, runner, launch_id):
         self.s3.put_object(
-            Key=f'{self.key_prefix}/abort_launches/{runner.id}/{launch_id}',
+            Key=f'{self.s3_key_prefix}/abort_launches/{runner.id}/{launch_id}',
             Bucket=self.s3_bucket_name,
             Body=b'',
         )
-        self._s3_delete_object_quietly(f'{self.key_prefix}/pending_launches/{runner.id}/{launch_id}')
+        self._s3_delete_object_quietly(f'{self.s3_key_prefix}/pending_launches/{runner.id}/{launch_id}')
         runner.abort_launch_id = launch_id
         Logging.get().info(f'Abort of launch "{launch_id}" ({runner.launch_duration}s) requested for runner "{runner.id}" via ctl')
 
@@ -691,11 +699,14 @@ ENTRYPOINT ["python3", "script.py"]
                 key=lambda r: r.id,
             )
             durations = [r.launch_duration for r in matching if r.launch_duration is not None]
+            container_names = [r.launch_container_name for r in matching if r.launch_container_name is not None]
             launches.append(dict(
                 id=launch.id,
+                created_at=launch.created_at,
                 status=self._launch_status_name(launch.status),
                 runners=[r.id for r in matching],
                 launch_duration=max(durations) if durations else None,
+                launch_container_name=container_names[0] if container_names else None,
                 aborting=any(r.abort_launch_id == launch.id for r in matching),
                 reply_to=launch.reply_to,
                 request=launch.request,
@@ -804,7 +815,7 @@ if __name__ == "__main__":
     parser.add_argument('--rmq_connection_url', type=str, default='amqp://guest:guest@rabbitmq:5672/%2F')
     parser.add_argument('--s3_endpoint_url', type=str, default='https://s3.ru-7.storage.selcloud.ru:443')
     parser.add_argument('--s3_bucket_name', type=str, default='neurolab')
-    parser.add_argument('--key_prefix', type=str, default='runners')
+    parser.add_argument('--s3_key_prefix', type=str, default='runners')
     parser.add_argument('--log_level', type=str, default='info')
     parser.add_argument('--launches_fname', type=str, default=None)
     parser.add_argument('--eol_duration', type=int, default=70)
@@ -820,7 +831,7 @@ if __name__ == "__main__":
         rmq_connection_url=args.rmq_connection_url,
         s3_endpoint_url=args.s3_endpoint_url,
         s3_bucket_name=args.s3_bucket_name,
-        key_prefix=args.key_prefix,
+        s3_key_prefix=args.s3_key_prefix,
         launches_fname=args.launches_fname,
         eol_duration=args.eol_duration,
     )
