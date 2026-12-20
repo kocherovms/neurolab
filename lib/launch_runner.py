@@ -236,10 +236,14 @@ while True:
 
     if (my_time - last_heartbeat_time) > args.heartbeat_interval:
         try:
-            heartbeat_key = (
-                f'{args.s3_key_prefix}/heartbeats/{runner_id}/{int(my_time)}' + 
-                f'{lu.when(launch_id is not None, lambda: '_' + launch_id + '|' + str(int(my_time - launch_start_time)) + '|' + container.name, '')}'
-            )
+            heartbeat_key = f'{args.s3_key_prefix}/heartbeats/{runner_id}/{int(my_time)}'
+
+            if launch_id is not None:
+                heartbeat_key += f'_{launch_id + '|' + str(int(my_time - launch_start_time))}'
+
+                if container is not None:
+                    heartbeat_key += '|' + container.name
+                    
             s3.put_object(
                 Key=heartbeat_key,
                 Bucket=args.s3_bucket_name,
