@@ -8,7 +8,17 @@ Commands
 --------
   runner ls              list active runners (dispatcher's view):
                          runner_id, host, name, appeared_at, eol_time, eol_in,
-                         launch_id, duration, container_name, abort_launch_id
+                         launch_id, duration, container_name, abort_launch_id,
+                         is_paused
+  runner pause [all|RUNNER_ID]
+                         pause a runner (or all runners): it is no longer
+                         assigned pending launches, its current launch is
+                         allowed to finish. Any queued duplicate launches for
+                         that runner are dropped and put back to PENDING.
+                         Without an argument pauses all runners.
+  runner unpause [all|RUNNER_ID]
+                         make paused runner(s) available for new launches again.
+                         Without an argument unpauses all runners.
   runner abort RUNNER_ID abort the launch the runner is currently executing:
                          dispatcher drops the launch, tells the waiter it
                          failed, and asks the runner to remove the container.
@@ -27,6 +37,9 @@ Launch selectors accept an exact launch id or a unique prefix.
 Usage
 -----
     python bin/launch_dispatcher_ctl.py runner ls
+    python bin/launch_dispatcher_ctl.py runner pause all
+    python bin/launch_dispatcher_ctl.py runner pause baki_1.1
+    python bin/launch_dispatcher_ctl.py runner unpause all
     python bin/launch_dispatcher_ctl.py runner abort baki_1792615327.040
     python bin/launch_dispatcher_ctl.py launch ls
     python bin/launch_dispatcher_ctl.py launch ls -v
@@ -171,6 +184,7 @@ def format_runners(response):
     headers = [
         'runner_id', 'host', 'name', 'appeared_at', 'eol_time', 'eol_in',
         'launch_id', 'duration', 'container_name', 'abort_launch_id',
+        'is_paused',
     ]
     rows = []
     for r in response.get('runners', []):
@@ -189,6 +203,7 @@ def format_runners(response):
             format_duration(r.get('launch_duration')),
             format_optional(r.get('launch_container_name')),
             format_optional(r.get('abort_launch_id')),
+            'yes' if r.get('is_paused') else 'no',
         ])
     return headers, rows
 
@@ -225,6 +240,33 @@ def cmd_runner_ls(client, args):
         return
     headers, rows = format_runners(response)
     print_table(headers, rows)
+
+
+def cmd_runner_pause(client, args):
+    response = client(dict(cmd='runner_pause', runner_id=args.runner_id))
+    if args.json:
+        print(json.dumps(response, ensure_ascii=False, indent=2))
+        return
+    ids = response.get('runner_ids') or []
+    print(f'paused  : {len(ids)}')
+    for runner_id in ids:
+        print(f'  {runner_id}')
+    requeued = response.get('requeued_launches') or []
+    if requeued:
+        print(f'requeued: {len(requeued)}')
+        for launch_id in requeued:
+            print(f'  {launch_id}')
+
+
+def cmd_runner_unpause(client, args):
+    response = client(dict(cmd='runner_unpause', runner_id=args.runner_id))
+    if args.json:
+        print(json.dumps(response, ensure_ascii=False, indent=2))
+        return
+    ids = response.get('runner_ids') or []
+    print(f'unpaused: {len(ids)}')
+    for runner_id in ids:
+        print(f'  {runner_id}')
 
 
 def cmd_runner_abort(client, args):
@@ -300,6 +342,16 @@ def parse_args(argv):
     runner_sub = p_runner.add_subparsers(dest='action', required=True)
     p_rls = runner_sub.add_parser('ls', parents=[common], help='list active runners')
     p_rls.set_defaults(func=cmd_runner_ls)
+    p_rpause = runner_sub.add_parser('pause', parents=[common],
+                                     help='pause runner(s): do not assign new launches (default: all)')
+    p_rpause.add_argument('runner_id', nargs='?', default='all',
+                          help='"all" or runner id (exact or unique prefix); default: all')
+    p_rpause.set_defaults(func=cmd_runner_pause)
+    p_runpause = runner_sub.add_parser('unpause', parents=[common],
+                                       help='unpause runner(s) (default: all)')
+    p_runpause.add_argument('runner_id', nargs='?', default='all',
+                            help='"all" or runner id (exact or unique prefix); default: all')
+    p_runpause.set_defaults(func=cmd_runner_unpause)
     p_rabort = runner_sub.add_parser('abort', parents=[common],
                                      help='abort the launch the runner is executing')
     p_rabort.add_argument('runner_id', help='runner id (exact or unique prefix)')

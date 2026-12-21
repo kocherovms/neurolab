@@ -120,6 +120,7 @@ class LaunchRunner:
     launch_duration: int = None # how long launch is being run (seconds)
     launch_container_name: str = None # which container is currently being run by runner
     abort_launch_id: str = None # id of launch to abort
+    is_paused: bool = False # if True, dispatcher does not assign new launches to this runner
 
 class LaunchStatus(IntEnum):
     PENDING = auto()
@@ -418,7 +419,7 @@ class LaunchDispatcher:
                 self.delete_s3_object_with_retries(key)
     
             # Dispatch pending launches to runners
-            free_runner_ids = set(map(lambda kv: kv[0], filter(lambda kv: kv[1].launch_id is None, self.runners.items())))
+            free_runner_ids = set(map(lambda kv: kv[0], filter(lambda kv: kv[1].launch_id is None and not kv[1].is_paused, self.runners.items())))
             busy_runners_count = len(self.runners) - len(free_runner_ids)
             pending_launches = list(filter(lambda kv: kv[1].status == LaunchStatus.PENDING, self.launches.items()))
             running_launches_count = len(self.launches) - len(pending_launches)
@@ -540,11 +541,14 @@ ENTRYPOINT ["python3", "script.py"]
         Logging.get().debug(f'on_runners_info: method={method}, properties={properties}, len(body)={len(body)}')
         reply_to = properties.reply_to
 
-        free_runner_ids = set(map(lambda kv: kv[0], filter(lambda kv: kv[1].launch_id is None, self.runners.items())))
+        idle_runners_count = sum(1 for r in self.runners.values() if r.launch_id is None and not r.is_paused)
+        busy_runners_count = sum(1 for r in self.runners.values() if r.launch_id is not None)
+        paused_runners_count = sum(1 for r in self.runners.values() if r.is_paused)
         runners_info = dict(
             total=len(self.runners),
-            idle=len(free_runner_ids),
-            busy=len(self.runners) - len(free_runner_ids),
+            idle=idle_runners_count,
+            busy=busy_runners_count,
+            paused=paused_runners_count,
         )
         self.rmq_channel.basic_publish(
             exchange='', 
@@ -674,6 +678,80 @@ ENTRYPOINT ["python3", "script.py"]
         ]
         return dict(now=now, eol_duration=self.eol_duration, runners=runners)
 
+    def _resolve_runner_or_all(self, selector):
+        if selector is None or str(selector) == '':
+            raise ValueError('runner id is required (use "all" to target all active runners)')
+        
+        selector = str(selector)
+        
+        if selector == 'all':
+            return sorted(self.runners.values(), key=lambda r: r.id)
+        
+        return [self._resolve_runner(selector)]
+
+    def _clear_paused_runner_queue(self, runner):
+        """Drop queued launches for runner except its current one, back to PENDING."""
+        current_launch_id = runner.launch_id
+        prefix = f'{self.s3_key_prefix}/pending_launches/{runner.id}/'
+        response = self.s3.list_objects_v2(Bucket=self.s3_bucket_name, Prefix=prefix)
+        requeued = []
+        
+        for obj in response.get('Contents', []):
+            key = obj['Key']
+            launch_id = os.path.basename(key)
+            
+            if launch_id == current_launch_id:
+                continue
+            
+            self._s3_delete_object_quietly(key)
+            launch = self.launches.get(launch_id)
+            
+            if launch is not None and launch.status != LaunchStatus.PENDING:
+                others = [
+                    r for r in self.runners.values()
+                    if r.id != runner.id and r.launch_id == launch_id
+                ]
+                if not others:
+                    launch.status = LaunchStatus.PENDING
+                    requeued.append(launch_id)
+                    Logging.get().info(f'Launch "{launch_id}" brought back to PENDING from paused runner "{runner.id}" queue')
+        
+        if requeued:
+            self.save_launches()
+        
+        return requeued
+
+    def ctl_runner_pause(self, selector):
+        runners = self._resolve_runner_or_all(selector)
+        paused = []
+        requeued = []
+        
+        for runner in runners:
+            runner.is_paused = True
+            paused.append(runner.id)
+            requeued.extend(self._clear_paused_runner_queue(runner))
+            Logging.get().info(f'Runner "{runner.id}" paused via ctl')
+        
+        return dict(
+            runner_ids=paused,
+            count=len(paused),
+            requeued_launches=requeued,
+        )
+
+    def ctl_runner_unpause(self, selector):
+        runners = self._resolve_runner_or_all(selector)
+        unpaused = []
+        
+        for runner in runners:
+            runner.is_paused = False
+            unpaused.append(runner.id)
+            Logging.get().info(f'Runner "{runner.id}" unpaused via ctl')
+        
+        return dict(
+            runner_ids=unpaused,
+            count=len(unpaused),
+        )
+
     def ctl_runner_abort(self, selector):
         runner = self._resolve_runner(selector)
         launch_id = runner.launch_id
@@ -753,6 +831,10 @@ ENTRYPOINT ["python3", "script.py"]
             cmd = request.get('cmd')
             if cmd == 'runner_ls':
                 result = self.ctl_runner_ls()
+            elif cmd == 'runner_pause':
+                result = self.ctl_runner_pause(request.get('runner_id', request.get('name')))
+            elif cmd == 'runner_unpause':
+                result = self.ctl_runner_unpause(request.get('runner_id', request.get('name')))
             elif cmd == 'runner_abort':
                 result = self.ctl_runner_abort(request.get('runner_id', request.get('name')))
             elif cmd == 'launch_ls':
