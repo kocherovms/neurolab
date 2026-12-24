@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 import math
 import numpy as np
 import torch
@@ -200,3 +200,26 @@ def init_transformer_weights_cleanrl_style(t):
             nn.init.constant_(param, 0.0)
 
     return t
+
+WeightDecayParamGroups = namedtuple('WeightDecayParamGroups', 'decay, no_decay, decay_names, no_decay_names')
+
+def get_weight_decay_param_groups(module, explicit_no_decay_params=set()):
+    for p in explicit_no_decay_params:
+        assert isinstance(p, torch.nn.parameter.Parameter)
+    
+    groups = WeightDecayParamGroups(
+        decay=[],
+        no_decay=[],
+        decay_names=[],
+        no_decay_names=[],
+    )
+    
+    for name, param in module.named_parameters():
+        if param in explicit_no_decay_params or param.ndim < 2:
+            groups.no_decay.append(param)
+            groups.no_decay_names.append(name)
+        else:
+            groups.decay.append(param)
+            groups.decay_names.append(name)
+
+    return groups
