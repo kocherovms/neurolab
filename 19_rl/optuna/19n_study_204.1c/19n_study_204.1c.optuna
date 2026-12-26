@@ -1,0 +1,75 @@
+{"op_code":0,"worker_id":"9c01726d-7840-4a0a-a6a7-1e49ee28a838-126481837569536","study_name":"19n_study_204.1c","directions":[2]}
+{"op_code":2,"worker_id":"9c01726d-7840-4a0a-a6a7-1e49ee28a838-126481837569536","study_id":0,"user_attr":{"STUDY_SERIAL":"204.1c"}}
+{"op_code":4,"worker_id":"551389c4-ce53-4894-abc4-067f890a8e2e-139898805171712","study_id":0,"datetime_start":"2026-12-25T22:29:42.841473"}
+{"op_code":9,"worker_id":"551389c4-ce53-4894-abc4-067f890a8e2e-139898805171712","trial_id":0,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"551389c4-ce53-4894-abc4-067f890a8e2e-139898805171712","trial_id":0,"system_attr":{"grid_id":0}}
+{"op_code":8,"worker_id":"551389c4-ce53-4894-abc4-067f890a8e2e-139898805171712","trial_id":0,"user_attr":{"MODEL_VERSION":"138"}}
+{"op_code":5,"worker_id":"551389c4-ce53-4894-abc4-067f890a8e2e-139898805171712","trial_id":0,"param_name":"random_seed","param_value_internal":6,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":4,"worker_id":"fec2ad34-08c4-4193-8a56-1ed23e0f61ea-139091347904000","study_id":0,"datetime_start":"2026-12-25T22:30:13.852216"}
+{"op_code":9,"worker_id":"fec2ad34-08c4-4193-8a56-1ed23e0f61ea-139091347904000","trial_id":1,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"fec2ad34-08c4-4193-8a56-1ed23e0f61ea-139091347904000","trial_id":1,"system_attr":{"grid_id":1}}
+{"op_code":8,"worker_id":"fec2ad34-08c4-4193-8a56-1ed23e0f61ea-139091347904000","trial_id":1,"user_attr":{"MODEL_VERSION":"139"}}
+{"op_code":5,"worker_id":"fec2ad34-08c4-4193-8a56-1ed23e0f61ea-139091347904000","trial_id":1,"param_name":"random_seed","param_value_internal":11,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":4,"worker_id":"fdd03251-d56a-4855-bbc5-e2f275b8ec74-128794745988608","study_id":0,"datetime_start":"2026-12-25T22:30:45.015474"}
+{"op_code":9,"worker_id":"fdd03251-d56a-4855-bbc5-e2f275b8ec74-128794745988608","trial_id":2,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"fdd03251-d56a-4855-bbc5-e2f275b8ec74-128794745988608","trial_id":2,"system_attr":{"grid_id":2}}
+{"op_code":8,"worker_id":"fdd03251-d56a-4855-bbc5-e2f275b8ec74-128794745988608","trial_id":2,"user_attr":{"MODEL_VERSION":"140"}}
+{"op_code":5,"worker_id":"fdd03251-d56a-4855-bbc5-e2f275b8ec74-128794745988608","trial_id":2,"param_name":"random_seed","param_value_internal":4,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":4,"worker_id":"c9041613-a8f8-4ece-a99a-3ac68c80c460-137737859057152","study_id":0,"datetime_start":"2026-12-25T22:31:16.788487"}
+{"op_code":9,"worker_id":"c9041613-a8f8-4ece-a99a-3ac68c80c460-137737859057152","trial_id":3,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"c9041613-a8f8-4ece-a99a-3ac68c80c460-137737859057152","trial_id":3,"system_attr":{"grid_id":3}}
+{"op_code":8,"worker_id":"c9041613-a8f8-4ece-a99a-3ac68c80c460-137737859057152","trial_id":3,"user_attr":{"MODEL_VERSION":"141"}}
+{"op_code":5,"worker_id":"c9041613-a8f8-4ece-a99a-3ac68c80c460-137737859057152","trial_id":3,"param_name":"random_seed","param_value_internal":10,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":4,"worker_id":"31f4e902-33cf-4f86-a6ab-784c6a71a88a-139936707302912","study_id":0,"datetime_start":"2026-12-25T22:31:47.874962"}
+{"op_code":9,"worker_id":"31f4e902-33cf-4f86-a6ab-784c6a71a88a-139936707302912","trial_id":4,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"31f4e902-33cf-4f86-a6ab-784c6a71a88a-139936707302912","trial_id":4,"system_attr":{"grid_id":4}}
+{"op_code":8,"worker_id":"31f4e902-33cf-4f86-a6ab-784c6a71a88a-139936707302912","trial_id":4,"user_attr":{"MODEL_VERSION":"142"}}
+{"op_code":5,"worker_id":"31f4e902-33cf-4f86-a6ab-784c6a71a88a-139936707302912","trial_id":4,"param_name":"random_seed","param_value_internal":2,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":4,"worker_id":"89c133a2-a466-42f0-95bc-a23272396a1e-124019378865664","study_id":0,"datetime_start":"2026-12-25T22:32:19.565003"}
+{"op_code":9,"worker_id":"89c133a2-a466-42f0-95bc-a23272396a1e-124019378865664","trial_id":5,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"89c133a2-a466-42f0-95bc-a23272396a1e-124019378865664","trial_id":5,"system_attr":{"grid_id":5}}
+{"op_code":8,"worker_id":"89c133a2-a466-42f0-95bc-a23272396a1e-124019378865664","trial_id":5,"user_attr":{"MODEL_VERSION":"143"}}
+{"op_code":5,"worker_id":"89c133a2-a466-42f0-95bc-a23272396a1e-124019378865664","trial_id":5,"param_name":"random_seed","param_value_internal":8,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":6,"worker_id":"c9041613-a8f8-4ece-a99a-3ac68c80c460-137737859057152","trial_id":3,"state":1,"values":[0.5523809523809524],"datetime_complete":"2026-12-25T23:33:30.773203"}
+{"op_code":6,"worker_id":"551389c4-ce53-4894-abc4-067f890a8e2e-139898805171712","trial_id":0,"state":1,"values":[0.5047619047619047],"datetime_complete":"2026-12-25T23:33:42.545821"}
+{"op_code":4,"worker_id":"9a328489-70a0-4321-b8ac-0166eb833216-130064616211968","study_id":0,"datetime_start":"2026-12-25T23:33:51.425773"}
+{"op_code":9,"worker_id":"9a328489-70a0-4321-b8ac-0166eb833216-130064616211968","trial_id":6,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"9a328489-70a0-4321-b8ac-0166eb833216-130064616211968","trial_id":6,"system_attr":{"grid_id":6}}
+{"op_code":8,"worker_id":"9a328489-70a0-4321-b8ac-0166eb833216-130064616211968","trial_id":6,"user_attr":{"MODEL_VERSION":"144"}}
+{"op_code":5,"worker_id":"9a328489-70a0-4321-b8ac-0166eb833216-130064616211968","trial_id":6,"param_name":"random_seed","param_value_internal":1,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":4,"worker_id":"771eda11-e377-4890-bbe7-b8a42b205dd8-138919173314048","study_id":0,"datetime_start":"2026-12-25T23:34:22.043881"}
+{"op_code":9,"worker_id":"771eda11-e377-4890-bbe7-b8a42b205dd8-138919173314048","trial_id":7,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"771eda11-e377-4890-bbe7-b8a42b205dd8-138919173314048","trial_id":7,"system_attr":{"grid_id":7}}
+{"op_code":8,"worker_id":"771eda11-e377-4890-bbe7-b8a42b205dd8-138919173314048","trial_id":7,"user_attr":{"MODEL_VERSION":"145"}}
+{"op_code":5,"worker_id":"771eda11-e377-4890-bbe7-b8a42b205dd8-138919173314048","trial_id":7,"param_name":"random_seed","param_value_internal":7,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":6,"worker_id":"89c133a2-a466-42f0-95bc-a23272396a1e-124019378865664","trial_id":5,"state":1,"values":[0.7380952380952381],"datetime_complete":"2026-12-25T23:34:47.978408"}
+{"op_code":6,"worker_id":"fec2ad34-08c4-4193-8a56-1ed23e0f61ea-139091347904000","trial_id":1,"state":1,"values":[0.6238095238095238],"datetime_complete":"2026-12-25T23:34:50.432704"}
+{"op_code":4,"worker_id":"30eb8659-5457-4c08-aa07-96e427c6e560-134699248088576","study_id":0,"datetime_start":"2026-12-25T23:35:05.556754"}
+{"op_code":9,"worker_id":"30eb8659-5457-4c08-aa07-96e427c6e560-134699248088576","trial_id":8,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"30eb8659-5457-4c08-aa07-96e427c6e560-134699248088576","trial_id":8,"system_attr":{"grid_id":8}}
+{"op_code":8,"worker_id":"30eb8659-5457-4c08-aa07-96e427c6e560-134699248088576","trial_id":8,"user_attr":{"MODEL_VERSION":"146"}}
+{"op_code":5,"worker_id":"30eb8659-5457-4c08-aa07-96e427c6e560-134699248088576","trial_id":8,"param_name":"random_seed","param_value_internal":9,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":6,"worker_id":"fdd03251-d56a-4855-bbc5-e2f275b8ec74-128794745988608","trial_id":2,"state":1,"values":[0.5380952380952381],"datetime_complete":"2026-12-25T23:35:28.118496"}
+{"op_code":4,"worker_id":"93ad9ee6-ccc7-4858-968a-74f60e993063-138831749502464","study_id":0,"datetime_start":"2026-12-25T23:35:36.336842"}
+{"op_code":9,"worker_id":"93ad9ee6-ccc7-4858-968a-74f60e993063-138831749502464","trial_id":9,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"93ad9ee6-ccc7-4858-968a-74f60e993063-138831749502464","trial_id":9,"system_attr":{"grid_id":9}}
+{"op_code":8,"worker_id":"93ad9ee6-ccc7-4858-968a-74f60e993063-138831749502464","trial_id":9,"user_attr":{"MODEL_VERSION":"147"}}
+{"op_code":5,"worker_id":"93ad9ee6-ccc7-4858-968a-74f60e993063-138831749502464","trial_id":9,"param_name":"random_seed","param_value_internal":3,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":4,"worker_id":"b57fd0fd-371f-432b-85b7-1ae637ce657d-138425401546240","study_id":0,"datetime_start":"2026-12-25T23:36:09.542173"}
+{"op_code":9,"worker_id":"b57fd0fd-371f-432b-85b7-1ae637ce657d-138425401546240","trial_id":10,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"b57fd0fd-371f-432b-85b7-1ae637ce657d-138425401546240","trial_id":10,"system_attr":{"grid_id":10}}
+{"op_code":8,"worker_id":"b57fd0fd-371f-432b-85b7-1ae637ce657d-138425401546240","trial_id":10,"user_attr":{"MODEL_VERSION":"148"}}
+{"op_code":5,"worker_id":"b57fd0fd-371f-432b-85b7-1ae637ce657d-138425401546240","trial_id":10,"param_name":"random_seed","param_value_internal":0,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":6,"worker_id":"31f4e902-33cf-4f86-a6ab-784c6a71a88a-139936707302912","trial_id":4,"state":1,"values":[0.6238095238095238],"datetime_complete":"2026-12-25T23:36:14.286927"}
+{"op_code":4,"worker_id":"3b9acb03-f3d0-4bd5-9c51-e283aa7fb8d4-139089494513152","study_id":0,"datetime_start":"2026-12-25T23:36:39.622803"}
+{"op_code":9,"worker_id":"3b9acb03-f3d0-4bd5-9c51-e283aa7fb8d4-139089494513152","trial_id":11,"system_attr":{"search_space":{"random_seed":[1,11,21,31,41,51,61,71,81,91,101,111]}}}
+{"op_code":9,"worker_id":"3b9acb03-f3d0-4bd5-9c51-e283aa7fb8d4-139089494513152","trial_id":11,"system_attr":{"grid_id":11}}
+{"op_code":8,"worker_id":"3b9acb03-f3d0-4bd5-9c51-e283aa7fb8d4-139089494513152","trial_id":11,"user_attr":{"MODEL_VERSION":"149"}}
+{"op_code":5,"worker_id":"3b9acb03-f3d0-4bd5-9c51-e283aa7fb8d4-139089494513152","trial_id":11,"param_name":"random_seed","param_value_internal":5,"distribution":"{\"name\": \"CategoricalDistribution\", \"attributes\": {\"choices\": [1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 111]}}"}
+{"op_code":6,"worker_id":"3b9acb03-f3d0-4bd5-9c51-e283aa7fb8d4-139089494513152","trial_id":11,"state":1,"values":[0.5904761904761905],"datetime_complete":"2026-12-26T00:38:26.328822"}
+{"op_code":6,"worker_id":"93ad9ee6-ccc7-4858-968a-74f60e993063-138831749502464","trial_id":9,"state":1,"values":[0.6],"datetime_complete":"2026-12-26T00:38:37.170294"}
+{"op_code":6,"worker_id":"771eda11-e377-4890-bbe7-b8a42b205dd8-138919173314048","trial_id":7,"state":1,"values":[0.5333333333333333],"datetime_complete":"2026-12-26T00:38:40.785369"}
+{"op_code":6,"worker_id":"30eb8659-5457-4c08-aa07-96e427c6e560-134699248088576","trial_id":8,"state":1,"values":[0.6142857142857143],"datetime_complete":"2026-12-26T00:38:48.085757"}
+{"op_code":6,"worker_id":"9a328489-70a0-4321-b8ac-0166eb833216-130064616211968","trial_id":6,"state":1,"values":[0.5666666666666667],"datetime_complete":"2026-12-26T00:38:51.300203"}
+{"op_code":6,"worker_id":"b57fd0fd-371f-432b-85b7-1ae637ce657d-138425401546240","trial_id":10,"state":1,"values":[0.4523809523809524],"datetime_complete":"2026-12-26T00:41:22.773773"}
+{"op_code":0,"worker_id":"8165c0cd-ee5b-40ce-aa68-b5501dad73c8-126481837569536","study_name":"19n_study_204.1c","directions":[1]}
