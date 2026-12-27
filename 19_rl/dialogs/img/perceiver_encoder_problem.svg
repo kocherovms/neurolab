@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1034" viewBox="0 0 1560 1034">
+<style>text{font-family:DejaVu Sans, Segoe UI, Arial, sans-serif;} .title{font-size:20px;font-weight:700;fill:#172033;} .sub{font-size:12.5px;fill:#5b6475;} .h{font-size:14px;font-weight:700;fill:#172033;} .b{font-size:12.3px;fill:#172033;} .m{font-size:12.3px;fill:#5b6475;}</style>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker></defs>
+<rect x="0" y="0" width="1560" height="1034" fill="#f8fafc"/>
+<text x="28" y="42" font-size="20px" font-weight="700" fill="#172033">Perceiver-энкодер: канонический Perceiver IO vs наш PerceiverEncoderImpl (P1)</text>
+<text x="28" y="64" font-size="12.5px" font-weight="400" fill="#5b6475">19_rl/19n_ppo_tr_frostbite_03.ipynb · шаг 1 · метрика = среднее test/levels по сидам (из анализа)</text>
+<rect x="20" y="84" width="742" height="864" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+<rect x="778" y="84" width="762" height="864" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="44" y="116" font-size="19px" font-weight="700" fill="#172033">Канонический Perceiver IO</text>
+<text x="44" y="140" font-size="12.4px" font-weight="400" fill="#5b6475">Придуман для большого избыточного входа: 224×224 px ≈ 50k токенов, аудио, point cloud —</text>
+<text x="44" y="157" font-size="12.4px" font-weight="400" fill="#5b6475">то, что НАДО сжать в маленький латентный массив.</text>
+<line x1="387" y1="234" x2="387" y2="264" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)"/>
+<line x1="387" y1="336" x2="387" y2="362" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)"/>
+<line x1="387" y1="540" x2="387" y2="572" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)"/>
+<line x1="387" y1="640" x2="387" y2="670" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)"/>
+<rect x="48" y="176" width="686" height="58" rx="10" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="68" y="201" font-size="14.5px" font-weight="700" fill="#172033">Сырой вход: 224×224 px ≈ 50k токенов</text>
+<text x="68" y="221" font-size="12.3px" font-weight="400" fill="#5b6475">или кадр 210×160 ≈ 100k · аудио · point cloud</text>
+<rect x="48" y="268" width="686" height="68" rx="10" fill="#e0e7ff" stroke="#6366f1" stroke-width="1.4"/>
+<text x="68" y="294" font-size="14px" font-weight="700" fill="#172033">Cross-attention: Q = Latent array (256–512 слотов), K,V = входные токены</text>
+<text x="68" y="315" font-size="12.3px" font-weight="400" fill="#5b6475">сжатие 50 000 → 256–512 осмысленно: и по стоимости (O(n²)), и как отбор нужного</text>
+<rect x="48" y="366" width="686" height="174" rx="10" fill="#ccfbf1" stroke="#14b8a6" stroke-width="1.4"/>
+<text x="68" y="392" font-size="14px" font-weight="700" fill="#172033">Latent array: N = 256–512 × d</text>
+<rect x="68" y="404" width="646" height="40" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.4"/>
+<text x="84" y="430" font-size="13px" font-weight="400" fill="#172033">Self-attention по латентам (latents ↔ latents) + residual / LN</text>
+<rect x="68" y="452" width="646" height="40" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.4"/>
+<text x="84" y="478" font-size="13px" font-weight="400" fill="#172033">MLP (per-latent) + residual / LN</text>
+<text x="68" y="520" font-size="12.3px" font-weight="400" fill="#5b6475">× 6–8 блоков — латенты обрабатывают друг друга</text>
+<rect x="48" y="574" width="686" height="66" rx="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.4"/>
+<text x="68" y="600" font-size="14px" font-weight="700" fill="#172033">Декодер: cross-attention Latent → 256 output queries</text>
+<text x="68" y="621" font-size="12.3px" font-weight="400" fill="#5b6475">выход — под запрос задачи, а не flatten</text>
+<rect x="48" y="672" width="686" height="46" rx="10" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.4"/>
+<text x="68" y="701" font-size="14px" font-weight="700" fill="#172033">Выход: 256-мерный латент</text>
+<text x="48" y="760" font-size="13px" font-weight="700" fill="#5b6475">Чем это сильно:</text>
+<text x="48" y="788" font-size="12.6px" font-weight="400" fill="#172033">✓  бутылочное горлышко = сжатие избыточного входа (50k → 256–512)</text>
+<text x="48" y="812" font-size="12.6px" font-weight="400" fill="#172033">✓  6–8 блоков обработки латентов (self-attention + MLP)</text>
+<text x="48" y="836" font-size="12.6px" font-weight="400" fill="#172033">✓  декодер: cross-attention в output queries</text>
+<text x="48" y="860" font-size="12.6px" font-weight="400" fill="#172033">✓  плотный обучающий сигнал (реконструкция / предсказание мира)</text>
+<text x="802" y="116" font-size="19px" font-weight="700" fill="#172033">Наш PerceiverEncoderImpl (P1)</text>
+<text x="802" y="140" font-size="12.4px" font-weight="400" fill="#5b6475">19n_ppo_tr_frostbite_03 · после frozen VisionHead (19d_world_model_02)</text>
+<text x="802" y="157" font-size="12.4px" font-weight="400" fill="#5b6475">P1: slots 8–16 · d_slot 64–256 · heads 4–8 · d_model 256</text>
+<line x1="1159" y1="232" x2="1159" y2="244" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)"/>
+<line x1="1159" y1="302" x2="1159" y2="330" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)"/>
+<line x1="1159" y1="394" x2="1159" y2="422" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)"/>
+<line x1="1159" y1="488" x2="1159" y2="518" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)"/>
+<line x1="1159" y1="576" x2="1159" y2="604" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)"/>
+<rect x="808" y="176" width="702" height="56" rx="10" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="826" y="200" font-size="13.6px" font-weight="700" fill="#172033">VisionHead (frozen, 19d_world_model_02): 7×6 грид → 42 токена × 128 фич</text>
+<text x="826" y="220" font-size="12.3px" font-weight="400" fill="#5b6475">5 376 признаков — уже абстракции, не пиксели</text>
+<rect x="808" y="246" width="702" height="56" rx="10" fill="#e0e7ff" stroke="#6366f1" stroke-width="1.4"/>
+<text x="826" y="270" font-size="13.4px" font-weight="700" fill="#172033">features_norm(LN по 128) + fixed 2D coords (2)</text>
+<text x="826" y="290" font-size="12.3px" font-weight="400" fill="#5b6475">kv_proj: Linear(130 → 64, no bias) → LN → GELU  ⇒  42 × 64 токенов</text>
+<rect x="808" y="332" width="702" height="62" rx="10" fill="#fee2e2" stroke="#ef4444" stroke-width="1.4"/>
+<text x="826" y="356" font-size="13.6px" font-weight="700" fill="#172033">Cross-attention — ЕДИНСТВЕННЫЙ: Q = 8 slots × 64, K = V = 42 × 64</text>
+<text x="826" y="377" font-size="12.3px" font-weight="400" fill="#7f1d1d">42 токена → 8 слотов: 5 376 признаков сжимаются в 512</text>
+<rect x="1318" y="358" width="172" height="27" rx="13.5" fill="#ef4444" stroke="#ffffff" stroke-width="1.5"/>
+<text x="1404" y="376" font-size="11.4px" font-weight="700" fill="#ffffff" text-anchor="middle">бутылочное горлышко</text>
+<rect x="808" y="424" width="702" height="64" rx="10" fill="#e0e7ff" stroke="#6366f1" stroke-width="1.4"/>
+<text x="826" y="448" font-size="13.4px" font-weight="700" fill="#172033">slots = Q + cross_talks  →  FFN: LN → 64→128→GELU→64 (per-slot)</text>
+<text x="826" y="469" font-size="12.3px" font-weight="400" fill="#5b6475">0 блоков self-attention между слотами · без обработки латентов</text>
+<rect x="808" y="520" width="702" height="56" rx="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.4"/>
+<text x="826" y="544" font-size="13.6px" font-weight="700" fill="#172033">readout = flatten 8×64 = 512 → Linear(512 → 256) → LN</text>
+<text x="826" y="564" font-size="12.3px" font-weight="400" fill="#5b6475">нет декодера: линейка поверх развёрнутых слотов</text>
+<rect x="808" y="606" width="702" height="42" rx="10" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.4"/>
+<text x="826" y="632" font-size="13.6px" font-weight="700" fill="#172033">ob_latent: (..., 256)</text>
+<rect x="802" y="664" width="714" height="88" rx="10" fill="#fff1f2" stroke="#fb7185" stroke-width="1.4"/>
+<text x="820" y="688" font-size="13.2px" font-weight="700" fill="#9f1239">① Сжимать нечего — вход уже сжат</text>
+<text x="820" y="708" font-size="12.2px" font-weight="400" fill="#172033">42 токена / 5 376 признаков: Linear и MLP читают их напрямую, а attention усредняет</text>
+<text x="820" y="727" font-size="12.2px" font-weight="400" fill="#172033">42 → 8 (row-max веса 0.38–0.46, реально смотрит на 8–10 токенов). eff-rank выхода:</text>
+<text x="820" y="746" font-size="12.2px" font-weight="400" fill="#172033">Linear 36.6 / 64 · MLP 19.9 · P1 5.8 (61% дисперсии — в одном направлении)</text>
+<rect x="802" y="762" width="714" height="84" rx="10" fill="#fff1f2" stroke="#fb7185" stroke-width="1.4"/>
+<text x="820" y="786" font-size="13.2px" font-weight="700" fill="#9f1239">② Взят только «входной» кусок архитектуры</text>
+<text x="820" y="806" font-size="12.2px" font-weight="400" fill="#172033">1 cross-блок, 0 self-attn по слотам, readout flatten→linear, нет декодера.</text>
+<text x="820" y="825" font-size="12.2px" font-weight="400" fill="#172033">«Правильные» фиксы (раздельные k/v, q_norm, 256d coords, self-attn) дали P3f 0.540</text>
+<text x="820" y="844" font-size="12.2px" font-weight="400" fill="#172033">vs P1 0.635 (p=0.006); ёмкость: 0.42M→0.56, 1.62M→0.635, 6.41M→0.551 — не потолок.</text>
+<rect x="802" y="856" width="714" height="84" rx="10" fill="#fff1f2" stroke="#fb7185" stroke-width="1.4"/>
+<text x="820" y="880" font-size="13.2px" font-weight="700" fill="#9f1239">③ Нет сигнала «куда смотреть»</text>
+<text x="820" y="900" font-size="12.2px" font-weight="400" fill="#172033">Градиент энкодеру — только от PPO (~1e-3); prediction-loss grad share ~0.009%.</text>
+<text x="820" y="919" font-size="12.2px" font-weight="400" fill="#172033">Слоты коллапсируют: across-slot cos 0.97–1.00, eff-rank 1.4/16 (P2);</text>
+<text x="820" y="938" font-size="12.2px" font-weight="400" fill="#172033">attention остаётся около-равномерным.</text>
+<rect x="20" y="956" width="1520" height="62" rx="12" fill="#eef2ff" stroke="#6366f1" stroke-width="1.2"/>
+<text x="42" y="980" font-size="13.4px" font-weight="700" fill="#172033">Итог: P1 (8/16/256) = 0.635 ≈ MLP 0.619 (p=0.72), не хуже Linear (p=0.66) — Perceiver не «тухлый» на шаге 1.</text>
+<text x="42" y="1001" font-size="12.4px" font-weight="400" fill="#5b6475">Провал — шаг 2 (204.2c: 0.383, 6/12 нулей). Бутылочное горлышко не нужно там, где нечего сжимать, и не обучается без сигнала «что сохранить».</text>
+</svg>
